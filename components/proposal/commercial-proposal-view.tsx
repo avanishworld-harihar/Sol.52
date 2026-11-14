@@ -75,7 +75,6 @@ import {
   sharePdfFile,
   type ResidentialPdfFile,
 } from "@/components/proposals/_shared/residential-pdf-export";
-import { commercialDcCapacityKwp } from "@/lib/commercial-bom-panels";
 import { isCommercialFinancingEnabled } from "@/lib/commercial-proposal-config";
 
 // ─── Shared context ───────────────────────────────────────────────────────────
@@ -297,10 +296,10 @@ export default function CommercialProposalView({
   );
 
   const panelWatt = summary.panelWatt ?? 540;
-  const dcCapacityKwp = commercialDcCapacityKwp(summary.systemKw, panelWatt);
+  const dcCapacityKwp = Math.round(((summary.panels * panelWatt) / 1000) * 100) / 100;
   const dcAcRatio =
-    summary.systemKw > 0
-      ? Math.round((dcCapacityKwp / summary.systemKw) * 100) / 100
+    (summary.inverterKw ?? summary.systemKw) > 0
+      ? Math.round((dcCapacityKwp / (summary.inverterKw ?? summary.systemKw)) * 100) / 100
       : 1.1;
   const capacityFactor =
     summary.systemKw > 0

@@ -301,6 +301,7 @@ export function buildResidentialBomFromConfig(
 ): DeckBomItem[] {
   const q = quoteResidentialSolar(config.solar);
   const kw = config.solar.plantCapacityKw;
+  const inverterKw = config.solar.inverterCapacityKw ?? kw;
   const tech =
     config.pricing?.panelTechnology?.trim() ||
     config.solar.technology?.trim() ||
@@ -348,7 +349,7 @@ export function buildResidentialBomFromConfig(
     if (row.slot === 2) {
       return {
         ...row,
-        spec: `${kw} kW On-Grid String Inverter (MPPT, IP65)`,
+        spec: `${inverterKw} kW On-Grid String Inverter (MPPT, IP65)`,
         brand: inverterBrand,
       };
     }

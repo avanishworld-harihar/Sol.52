@@ -287,6 +287,8 @@ export type ProposalDeckSummary = {
   tagline: string;
   contact: string;
   systemKw: number;
+  /** Rated inverter AC capacity; can differ from the module-array target. */
+  inverterKw?: number;
   panelBrand: string;
   panels: number;
   yearlyBill: number;
@@ -740,6 +742,9 @@ export function summarizeProposalDeck(input: PremiumProposalPptInput): ProposalD
     tagline: (input.installerTagline ?? "").trim(),
     contact: (input.installerContact ?? "").trim(),
     systemKw: deckSystemKw,
+    ...(resCfg?.solar?.inverterCapacityKw != null
+      ? { inverterKw: resCfg.solar.inverterCapacityKw }
+      : {}),
     panelBrand: bom.find((r) => r.slot === 1)?.brand ?? brands.panel,
     panels,
     panelWatt,

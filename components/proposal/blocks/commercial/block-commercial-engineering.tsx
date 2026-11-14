@@ -54,7 +54,7 @@ export function BlockCommercialEngineering({ ctx }: Props) {
 
   const designParams = [
     { label: "DC Capacity (STC)", value: `${dcCapacityKwp.toFixed(2)} kWp`, highlight: true },
-    { label: "AC Capacity (inverter rated)", value: `${summary.systemKw} kW` },
+    { label: "AC Capacity (inverter rated)", value: `${summary.inverterKw ?? summary.systemKw} kW` },
     { label: "DC/AC Ratio", value: `${dcAcRatio}` },
     { label: "Peak Sun Hours (India avg)", value: "5.0 hrs/day" },
     { label: "Performance Ratio (PR)", value: `${performanceRatio}%` },

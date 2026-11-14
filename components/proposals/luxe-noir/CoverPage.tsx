@@ -56,7 +56,7 @@ export function CoverPage({ data }: CoverPageProps) {
       <div className={styles.coverBottom}>
         <div className={styles.specBox}>
           <span className={styles.specLabel}>ASSET CAPACITY</span>
-          <span className={styles.specValue}>{systemKw} kW AC</span>
+          <span className={styles.specValue}>{data.meta.inverterKw ?? systemKw} kW AC</span>
         </div>
         <div className={styles.specBox}>
           <span className={styles.specLabel}>ESTIMATED YIELD</span>

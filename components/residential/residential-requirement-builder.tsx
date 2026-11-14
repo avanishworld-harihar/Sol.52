@@ -135,7 +135,7 @@ function CommercialPlantKwControl({
           }
         }}
         className="w-28 rounded-xl border border-slate-200 bg-white px-2 py-2 text-center text-sm font-bold tabular-nums dark:border-white/15 dark:bg-white/5"
-        aria-label="System size kW"
+        aria-label="Module array target kWp DC"
       />
     </>
   );
@@ -156,6 +156,7 @@ export function ResidentialRequirementBuilder({
   const solar = config.solar;
   const quote = quoteResidentialSolar(solar);
   const modules = moduleCountForResidential(solar);
+  const inverterKw = solar.inverterCapacityKw ?? solar.plantCapacityKw;
   const fin = config.financing ?? { enabled: true, interestRatePct: 10.5, selectedTenureYears: 5 };
   const emi = fin.enabled
     ? estimateResidentialEmiInr(netCostInr, fin.interestRatePct ?? 10.5, fin.selectedTenureYears ?? 5)
@@ -309,13 +310,14 @@ export function ResidentialRequirementBuilder({
 
       <WorkspaceMetricStrip
         items={[
-          { label: "Plant", value: `${quote.actualKw} kW` },
+          { label: "Modules DC", value: `${quote.actualKw} kWp` },
+          { label: "Inverter AC", value: `${inverterKw} kW` },
           { label: "Panels", value: `${modules}×${solar.watt}` },
         ]}
       />
 
       <section className="space-y-2">
-        <WorkspaceFieldLabel>Plant size (kW)</WorkspaceFieldLabel>
+        <WorkspaceFieldLabel>Module array target (kWp DC)</WorkspaceFieldLabel>
         {isCommercial && rateCardMaxKw != null ? (
           <p className="hidden text-xs text-slate-500 sm:block">Rate card up to {rateCardMaxKw} kW — larger sizes use nearest tier.</p>
         ) : null}
@@ -345,12 +347,43 @@ export function ResidentialRequirementBuilder({
                 onFocus={onPlantKwEditStart}
                 onValueChange={(n) => applyPlantKw(n)}
                 className="w-28 rounded-xl border border-slate-200 bg-white px-2 py-2 text-center text-sm font-bold tabular-nums dark:border-white/15 dark:bg-white/5"
-                aria-label="System size kW"
+                aria-label="Module array target kWp DC"
               />
             </>
           )}
           <span className="text-sm font-bold text-slate-600">kW</span>
         </div>
+      </section>
+
+      <section className="space-y-2">
+        <WorkspaceFieldLabel>Inverter rating (kW AC)</WorkspaceFieldLabel>
+        <div className="flex items-center gap-2">
+          <NumericTextInput
+            value={inverterKw}
+            onValueChange={(value) => {
+              if (value == null || !Number.isFinite(value) || value < 0.5) return;
+              const nextKw = Math.min(10000, Math.round(value * 10) / 10);
+              if (nextKw === inverterKw) return;
+              onChange({
+                ...config,
+                solar: { ...solar, inverterCapacityKw: nextKw },
+                equipmentSelection: {
+                  ...config.equipmentSelection,
+                  inverterCatalogId: undefined,
+                  inverterModel: undefined,
+                },
+              });
+            }}
+            className="w-28 rounded-xl border border-slate-200 bg-white px-2 py-2 text-center text-sm font-bold tabular-nums dark:border-white/15 dark:bg-white/5"
+            aria-label="Inverter rating kW AC"
+          />
+          <span className="text-sm font-bold text-slate-600">kW AC</span>
+        </div>
+        {inverterKw > quote.actualKw + 0.01 ? (
+          <p className="text-xs text-amber-700 dark:text-amber-300">
+            The inverter is larger than the installed module array. Generation and pricing use the modules; engineering compatibility needs review.
+          </p>
+        ) : null}
       </section>
 
       <section className={cn("space-y-2.5 overflow-visible rounded-xl border p-3", wattBoxBorder)}>

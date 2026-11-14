@@ -57,15 +57,18 @@ function FlowArrow() {
 export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
   const { copy } = useQuantumLang();
   const systemKw = Number(data.meta.systemKw) || LOCK_AC_KW;
-  const moduleCount = quantumModuleCount(systemKw) || 6;
+  const inverterKw = data.meta.inverterKw ?? systemKw;
+  const splitCapacity = Math.abs(inverterKw - systemKw) > 0.01;
+  const moduleCount = ((splitCapacity ? data.engineering.equipment?.moduleCount : undefined) ?? quantumModuleCount(systemKw)) || 6;
+  const moduleWatt = (splitCapacity ? data.engineering.equipment?.module.watt : undefined) ?? QUANTUM_PANEL_WATT;
   const dcKwp =
-    systemKw === LOCK_AC_KW
+    (splitCapacity ? data.engineering.equipment?.actualDcKw : undefined) ?? (systemKw === LOCK_AC_KW
       ? LOCK_DC_KWP
-      : quantumDcKwp(moduleCount) || LOCK_DC_KWP;
+      : quantumDcKwp(moduleCount) || LOCK_DC_KWP);
   const dcAc =
-    systemKw === LOCK_AC_KW
+    (splitCapacity ? data.engineering.equipment?.dcAcRatio : undefined) ?? (systemKw === LOCK_AC_KW
       ? LOCK_DC_AC
-      : Number(quantumDcAcRatio(dcKwp, systemKw).toFixed(2)) || LOCK_DC_AC;
+      : Number(quantumDcAcRatio(dcKwp, inverterKw).toFixed(2)) || LOCK_DC_AC);
 
   const tilt = data.engineering.tiltDeg ?? 20;
   const city =
@@ -81,14 +84,14 @@ export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
       : Math.round(systemKw * QUANTUM_SPECIFIC_YIELD);
   const specificYield =
     systemKw > 0 ? Math.round(annualUnits / systemKw) : QUANTUM_SPECIFIC_YIELD;
-  const acLabel = systemKw % 1 ? systemKw.toFixed(1) : String(systemKw);
+  const acLabel = inverterKw % 1 ? inverterKw.toFixed(1) : String(inverterKw);
   const standards =
     data.engineering.standards.length > 0
       ? data.engineering.standards.slice(0, 4).join(" · ")
       : copy.eng.standardsFallback;
 
   const archSubs = [
-    `${moduleCount}×${QUANTUM_PANEL_WATT} Wp`,
+    `${moduleCount}×${moduleWatt} Wp`,
     copy.eng.archSubsStatic[0],
     `${acLabel} kW`,
     copy.eng.archSubsStatic[1],
@@ -117,7 +120,7 @@ export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
               modules={moduleCount}
               dcKwp={dcKwp}
               tilt={tilt}
-              panelWatt={QUANTUM_PANEL_WATT}
+              panelWatt={moduleWatt}
               stringLabel={stringLabel}
             />
           </div>
@@ -140,7 +143,7 @@ export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
               <div className={styles.engMetricRow}>
                 <span>{copy.eng.stringLayout}</span>
                 <strong>
-                  {stringLabel} @ {QUANTUM_PANEL_WATT} Wp
+                  {stringLabel} @ {moduleWatt} Wp
                 </strong>
                 <small>{copy.eng.stringNote}</small>
               </div>

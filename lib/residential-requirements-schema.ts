@@ -15,6 +15,8 @@ export const residentialPanelTrackSchema = z.enum(["dcr", "non_dcr"]);
 
 export const residentialSolarSchema = z.object({
   plantCapacityKw: z.number().min(0.5).max(10000),
+  /** Optional AC inverter rating. When omitted, it follows the module-array target. */
+  inverterCapacityKw: z.number().min(0.5).max(10000).optional(),
   panelTrack: residentialPanelTrackSchema.default("dcr"),
   brand: z.string().max(80),
   brandId: z.string().max(40).optional(),

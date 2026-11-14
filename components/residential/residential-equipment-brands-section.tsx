@@ -113,11 +113,11 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
       catalogId: config.equipmentSelection?.inverterCatalogId,
       manufacturer: config.inverterBrandOptions?.[0]?.brand,
       model: config.equipmentSelection?.inverterModel,
-      ratedAcKw: solar.plantCapacityKw,
+      ratedAcKw: solar.inverterCapacityKw ?? solar.plantCapacityKw,
       phase: pricing.connectionPhase,
     });
     return calculateEquipmentEngineering({
-      targetAcKw: solar.plantCapacityKw,
+      targetAcKw: solar.inverterCapacityKw ?? solar.plantCapacityKw,
       targetDcAcRatio: config.equipmentSelection?.targetDcAcRatio,
       moduleCountOverride: solar.moduleCountOverride,
       module: moduleProfile,
@@ -135,6 +135,7 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
     solar.brand,
     solar.moduleCountOverride,
     solar.plantCapacityKw,
+    solar.inverterCapacityKw,
     solar.watt,
   ]);
 
@@ -507,6 +508,9 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                 const selected = equipmentLibrary?.inverters.find((entry) => entry.id === event.target.value);
                 emit({
                   ...config,
+                  solar: selected
+                    ? { ...config.solar, inverterCapacityKw: selected.ratedAcKw }
+                    : config.solar,
                   inverterBrandOptions: selected
                     ? [
                         { brand: selected.manufacturer },

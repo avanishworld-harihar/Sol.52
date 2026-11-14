@@ -87,6 +87,7 @@ export type ProposalData = {
     brandDisplayMode?: import("@/lib/proposal-branding-settings").ProposalBrandDisplayMode;
     brandSectionConfig?: import("@/lib/proposal-branding-settings").ProposalBrandSectionConfig;
     systemKw: number;
+    inverterKw?: number;
     assetProfileLine: string;
     generatedAt?: string;
   };

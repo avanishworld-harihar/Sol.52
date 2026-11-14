@@ -8,7 +8,7 @@ import {
   replaceProposalPricing,
 } from "@/lib/proposal-pricing-store";
 import { defaultResidentialConfig, parseResidentialConfig } from "@/lib/residential-proposal-config";
-import { solarFromResidentialPanelLine } from "@/lib/residential-solar-engine";
+import { moduleCountForResidential, solarFromResidentialPanelLine } from "@/lib/residential-solar-engine";
 import { computeGrossSystemCostInr } from "@/lib/solar-engine";
 import { computePmSuryaGharSubsidy } from "@/lib/proposal-deck-helpers";
 import { defaultCommercialPanelLineItems } from "@/lib/commercial-bom-panels";
@@ -144,9 +144,29 @@ function syncResidentialConfigFromPricingLines(
     parseResidentialConfig(ppt.residentialConfig) ??
     defaultResidentialConfig(pricing.system_kw || ppt.systemKw);
 
-  if (panelLine) {
+  // Split DC/AC proposals keep the builder's module plan authoritative. A
+  // generated pricing line can use the default 540 W template even when the
+  // saved builder selection is 550 W, so it must not rewrite the plan on view.
+  const splitCapacity =
+    cfg.solar.inverterCapacityKw != null &&
+    Math.abs(cfg.solar.inverterCapacityKw - cfg.solar.plantCapacityKw) > 0.01;
+  if (panelLine && !splitCapacity) {
     const solar = solarFromResidentialPanelLine(panelLine, pricing.system_kw || ppt.systemKw);
-    if (solar) cfg = { ...cfg, solar: { ...cfg.solar, ...solar } };
+    if (solar) {
+      const unchangedArray =
+        solar.watt === cfg.solar.watt &&
+        solar.moduleCountOverride === moduleCountForResidential(cfg.solar);
+      cfg = {
+        ...cfg,
+        solar: {
+          ...cfg.solar,
+          ...solar,
+          // A whole-module count usually exceeds the requested nameplate target.
+          // Preserve the customer's 10 kWp target when the pricing row is unchanged.
+          plantCapacityKw: unchangedArray ? cfg.solar.plantCapacityKw : solar.plantCapacityKw,
+        },
+      };
+    }
   }
   if (invLine) {
     cfg = { ...cfg, inverterBrandOptions: [{ brand: invLine.brand.trim() }] };

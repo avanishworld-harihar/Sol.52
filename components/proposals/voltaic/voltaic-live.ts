@@ -518,7 +518,7 @@ export function voltaicMajorBom(
           ref: "10.2",
           item: hi ? "स्ट्रिंग इन्वर्टर" : "String inverter",
           make: inverterMake,
-          spec: `${opts.systemKw} kW · ${design.mpptCount} MPPT · ${acVolts} · IP65`,
+          spec: `${data.meta.inverterKw ?? opts.systemKw} kW · ${design.mpptCount} MPPT · ${acVolts} · IP65`,
           qty: `1 ${hi ? "नग" : "no"}`,
           standard: "IEC 62109-1/2 · CEA grid code",
           warranty: inverter.warranty || (hi ? "10 वर्ष" : "10 yr"),
@@ -796,6 +796,7 @@ export function buildVoltaicEngineering(
     pptInput?.residentialConfig?.solar?.watt ??
     540;
   const systemKw = data.meta.systemKw || summary?.systemKw || 0;
+  const inverterKw = data.meta.inverterKw ?? summary?.inverterKw ?? systemKw;
   const panelCount =
     sharedEquipment?.moduleCount ??
     summary?.panels ??
@@ -817,7 +818,7 @@ export function buildVoltaicEngineering(
 
   const design = sharedEquipment
     ? voltaicDesignFromSharedEquipment(sharedEquipment)
-    : voltaicStringDesign(panelCount, panelWatt, systemKw);
+    : voltaicStringDesign(panelCount, panelWatt, inverterKw);
   const layout = pptInput?.residentialTechnicalSpecs?.layout;
   const threePhase =
     systemKw > 3 ||
@@ -836,7 +837,7 @@ export function buildVoltaicEngineering(
     metrics,
     design,
     cables: voltaicCableSchedule(design, {
-      systemKw,
+      systemKw: inverterKw,
       dcRunM,
       acRunM,
       dcSqMm,

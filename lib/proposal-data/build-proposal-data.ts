@@ -165,7 +165,11 @@ export function buildProposalData(
       brandDisplayMode: pptInput.brandDisplayMode,
       brandSectionConfig: pptInput.brandSectionConfig,
       systemKw: summary.systemKw,
-      assetProfileLine: `${summary.systemKw} kW Premium Grid-Architecture`,
+      ...(summary.inverterKw != null ? { inverterKw: summary.inverterKw } : {}),
+      assetProfileLine:
+        summary.inverterKw != null && Math.abs(summary.inverterKw - summary.systemKw) > 0.01
+          ? `${summary.systemKw} kWp module target · ${summary.inverterKw} kW inverter`
+          : `${summary.systemKw} kW Premium Grid-Architecture`,
       generatedAt: options.generatedAt,
     },
     economics: {
@@ -206,7 +210,12 @@ export function buildProposalData(
     engineering: {
       equipment,
       metrics: [
-        { label: "System size", value: `${summary.systemKw} kW` },
+        ...(summary.inverterKw != null && Math.abs(summary.inverterKw - summary.systemKw) > 0.01
+          ? [
+              { label: "Module target (DC)", value: `${summary.systemKw} kWp` },
+              { label: "Inverter rating (AC)", value: `${summary.inverterKw} kW` },
+            ]
+          : [{ label: "System size", value: `${summary.systemKw} kW` }]),
         { label: "Annual generation", value: `${summary.annualGen.toLocaleString("en-IN")} units` },
         { label: "Load coverage", value: `${Math.round(summary.coverage)}%` },
         ...(tiltDeg != null ? [{ label: "Array tilt", value: `${tiltDeg}°` }] : []),

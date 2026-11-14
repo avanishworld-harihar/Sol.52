@@ -26,7 +26,7 @@ export function buildProposalEquipmentSnapshot(
     "Unspecified";
 
   return calculateEquipmentEngineering({
-    targetAcKw: summary.systemKw,
+    targetAcKw: summary.inverterKw ?? summary.systemKw,
     targetDcAcRatio: selection?.targetDcAcRatio,
     moduleCountOverride: summary.panels > 0 ? summary.panels : config?.solar?.moduleCountOverride,
     module: resolveModuleProfile(library, {
@@ -39,7 +39,7 @@ export function buildProposalEquipmentSnapshot(
       catalogId: selection?.inverterCatalogId,
       manufacturer: inverterManufacturer,
       model: selection?.inverterModel,
-      ratedAcKw: summary.systemKw,
+      ratedAcKw: summary.inverterKw ?? summary.systemKw,
       phase: config?.pricing?.connectionPhase,
     }),
     calculatedAt,

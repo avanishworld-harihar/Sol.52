@@ -63,8 +63,8 @@ function technicalPointsForSlot(
   if (item.slot === 2) {
     const points = [
       isHi
-        ? `${summary.systemKw} kW ऑन-ग्रिड स्ट्रिंग इन्वर्टर · ड्यूल MPPT`
-        : `${summary.systemKw} kW on-grid string inverter · dual MPPT`,
+        ? `${summary.inverterKw ?? summary.systemKw} kW ऑन-ग्रिड स्ट्रिंग इन्वर्टर · ड्यूल MPPT`
+        : `${summary.inverterKw ?? summary.systemKw} kW on-grid string inverter · dual MPPT`,
       isHi
         ? "≥97.5% अधिकतम दक्षता · IP65 आउटडोर एनक्लोज़र"
         : "≥97.5% max efficiency · IP65 outdoor enclosure",

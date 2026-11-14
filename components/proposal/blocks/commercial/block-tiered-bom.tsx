@@ -308,7 +308,7 @@ export function BlockTieredBOM({ ctx }: Props) {
   const nonDcrCost = nonDcrRate * panelWatt * moduleCount;
 
   const categories = buildBom(
-    summary.systemKw,
+    summary.inverterKw ?? summary.systemKw,
     moduleCount,
     summary.brands.panel,
     summary.brands.inverter,

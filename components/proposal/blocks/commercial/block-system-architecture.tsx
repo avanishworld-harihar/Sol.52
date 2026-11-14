@@ -56,8 +56,9 @@ export function BlockSystemArchitecture({ ctx }: Props) {
     ? `${equipment.module.manufacturer} ${equipment.module.model} · ${panelWatt} Wp`
     : fallbackPanel.panelSpecLabel;
   const stringsCount = equipment?.stringCount ?? Math.ceil(moduleCount / 14);
-  const inverterQty = commercialInverterQuantity(summary.systemKw);
-  const inverterUnitKw = commercialInverterUnitKw(summary.systemKw);
+  const inverterCapacityKw = summary.inverterKw ?? summary.systemKw;
+  const inverterQty = commercialInverterQuantity(inverterCapacityKw);
+  const inverterUnitKw = commercialInverterUnitKw(inverterCapacityKw);
   const earthingCount = commercialEarthingElectrodeCount(summary.systemKw);
 
   const archNodes: ArchNode[] = [

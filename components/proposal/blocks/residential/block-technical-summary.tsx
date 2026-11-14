@@ -28,7 +28,7 @@ export function BlockTechnicalSummary({ summary, lang, D }: Props) {
     {
       icon: Zap,
       title: isHi ? "इन्वर्टर" : "Inverter",
-      spec: `${summary.systemKw} kW on-grid`,
+      spec: `${summary.inverterKw ?? summary.systemKw} kW on-grid`,
       signal: inverterBrand,
       iconClass: "text-violet-600",
       signalClass: "text-violet-700",

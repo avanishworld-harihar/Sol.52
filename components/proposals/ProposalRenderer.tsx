@@ -35,6 +35,9 @@ export async function ProposalRenderer({
     isSparseProposalData(data)
       ? MOCK_ZENITH_DATA
       : data;
+  const inverterKw = resolvedData.meta.inverterKw ?? resolvedData.meta.systemKw;
+  const splitCapacity =
+    resolvedData.meta.systemKw > 0 && Math.abs(inverterKw - resolvedData.meta.systemKw) > 0.01;
 
   /*
    * Every preset — residential, commercial, and anything added later — renders
@@ -43,6 +46,15 @@ export async function ProposalRenderer({
    */
   return (
     <ProposalPageFit>
+      {splitCapacity ? (
+        <div
+          className="mx-auto box-border flex max-w-[210mm] flex-wrap items-center justify-center gap-x-5 gap-y-1 border-b border-slate-200 bg-white px-4 py-2 text-center text-xs font-semibold text-slate-800 print:hidden"
+          aria-label="Solar module and inverter capacities"
+        >
+          <span>Module array target: {resolvedData.meta.systemKw} kWp DC</span>
+          <span>Inverter: {inverterKw} kW AC</span>
+        </div>
+      ) : null}
       <Renderer {...rest} data={resolvedData} />
     </ProposalPageFit>
   );

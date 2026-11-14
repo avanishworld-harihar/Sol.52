@@ -51,7 +51,8 @@ export function AuroraSystemLayout({ summary, lang, pptInput }: Props) {
   const panelDesc = isHi
     ? `${summary.panels} पैनल · ${summary.panelWatt ?? 540}W`
     : `${summary.panels} panels · ${summary.panelWatt ?? 540}W`;
-  const invDesc = isHi ? `${summary.systemKw} kW ऑन-ग्रिड` : `${summary.systemKw} kW on-grid`;
+  const inverterKw = summary.inverterKw ?? summary.systemKw;
+  const invDesc = isHi ? `${inverterKw} kW ऑन-ग्रिड` : `${inverterKw} kW on-grid`;
 
   const flowNodes = nodes.map((n, i) => {
     if (i === 0) return { ...n, desc: panelDesc };
@@ -118,7 +119,7 @@ export function AuroraSystemLayout({ summary, lang, pptInput }: Props) {
           {isHi ? "विस्तृत विद्युत प्रवाह (SLD)" : "Detailed electrical path (SLD)"}
         </p>
         <div className="aurora-engine-detail-sld">
-          <SldDiagramSvg lang={lang} systemKw={summary.systemKw} panels={summary.panels} />
+          <SldDiagramSvg lang={lang} systemKw={inverterKw} panels={summary.panels} />
         </div>
       </div>
 

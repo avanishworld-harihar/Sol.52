@@ -184,7 +184,7 @@ export function BillAuditPage({ data }: BillAuditPageProps) {
         {monthlyAvg > 0 && systemKw > 0
           ? c.verdictWithData(
               monthlyAvg.toLocaleString("en-IN"),
-              String(systemKw),
+              String(data.meta.inverterKw ?? systemKw),
               String(rows.length)
             )
           : c.verdictFallback}

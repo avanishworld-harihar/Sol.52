@@ -43,7 +43,7 @@ export function AuroraSystemRequirements({ summary, lang, D }: Props) {
   const specs = [
     { label: isHi ? "इंस्टॉल क्षमता" : "Installed capacity", value: `${summary.systemKw} kW` },
     { label: D["req.specPanels"], value: `${summary.panels} × ${panelWatt}W` },
-    { label: D["req.specInverter"], value: `${summary.systemKw} kW On-Grid` },
+    { label: D["req.specInverter"], value: `${summary.inverterKw ?? summary.systemKw} kW On-Grid` },
     { label: isHi ? "नेट-मीटरिंग" : "Net-metering", value: isHi ? "ग्रिड कनेक्टेड" : "Grid connected" },
   ];
 

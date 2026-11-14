@@ -73,7 +73,7 @@ export function BlockSystemRequirements({ summary, lang, darkMode }: Props) {
     },
     {
       label: isHi ? "इन्वर्टर" : "Inverter",
-      value: `${summary.systemKw} kW On-Grid`,
+      value: `${summary.inverterKw ?? summary.systemKw} kW On-Grid`,
       icon: <Cpu className="h-4 w-4 text-sky-500" />,
     },
     {

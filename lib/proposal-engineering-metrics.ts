@@ -1,4 +1,3 @@
-import { commercialDcCapacityKwp } from "@/lib/commercial-bom-panels";
 import type { ProposalDeckSummary } from "@/lib/proposal-ppt";
 import {
   recommendedTiltFromLatitude,
@@ -29,8 +28,8 @@ export function computeResidentialEngineeringMetrics(
   opts?: { location?: string | null; state?: string | null; siteLat?: number }
 ): ResidentialEngineeringMetrics {
   const panelWatt = summary.panelWatt ?? 540;
-  const acCapacityKw = summary.systemKw;
-  const dcCapacityKwp = commercialDcCapacityKwp(acCapacityKw, panelWatt);
+  const acCapacityKw = summary.inverterKw ?? summary.systemKw;
+  const dcCapacityKwp = Math.round(((summary.panels * panelWatt) / 1000) * 100) / 100;
   const dcAcRatio =
     acCapacityKw > 0 ? Math.round((dcCapacityKwp / acCapacityKw) * 100) / 100 : 1.1;
   const annualGenUnits = summary.annualGen;

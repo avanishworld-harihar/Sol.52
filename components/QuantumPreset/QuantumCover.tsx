@@ -44,9 +44,12 @@ export function QuantumCover({ data, installerLogoUrl }: QuantumCoverProps) {
   const logoUrl = coverBrand.showLogo ? coverBrand.logoUrl : "";
   const client = data.meta.customerName?.trim() || copy.cover.customerFallback;
   const systemKw = Number(data.meta.systemKw) || 3;
-  const moduleCount = quantumModuleCount(systemKw) || 6;
-  const dcKwp = quantumDcKwp(moduleCount) || 3.48;
-  const acLabel = systemKw % 1 ? systemKw.toFixed(1) : String(systemKw);
+  const inverterKw = data.meta.inverterKw ?? systemKw;
+  const splitCapacity = Math.abs(inverterKw - systemKw) > 0.01;
+  const moduleCount = ((splitCapacity ? data.engineering.equipment?.moduleCount : undefined) ?? quantumModuleCount(systemKw)) || 6;
+  const moduleWatt = (splitCapacity ? data.engineering.equipment?.module.watt : undefined) ?? QUANTUM_PANEL_WATT;
+  const dcKwp = ((splitCapacity ? data.engineering.equipment?.actualDcKw : undefined) ?? quantumDcKwp(moduleCount)) || 3.48;
+  const acLabel = inverterKw % 1 ? inverterKw.toFixed(1) : String(inverterKw);
 
   return (
     <section className={`${styles.a4Page} ${styles.coverPage}`}>
@@ -100,7 +103,7 @@ export function QuantumCover({ data, installerLogoUrl }: QuantumCoverProps) {
           <div className={styles.coverMetric}>
             <span className={styles.label}>{copy.cover.moduleType}</span>
             <span className={styles.coverMetricModules}>
-              {moduleCount} × {QUANTUM_PANEL_WATT}W TOPCon
+              {moduleCount} × {moduleWatt}W TOPCon
             </span>
           </div>
         </div>

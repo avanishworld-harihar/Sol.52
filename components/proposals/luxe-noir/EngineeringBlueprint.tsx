@@ -220,10 +220,13 @@ function FlowArrow() {
 
 export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
   const systemKw = Number(data.meta.systemKw) || 3;
-  const modulesRaw = Math.max(1, Math.ceil((systemKw * 1000) / PANEL_WATT));
+  const inverterKw = data.meta.inverterKw ?? systemKw;
+  const splitCapacity = Math.abs(inverterKw - systemKw) > 0.01;
+  const panelWatt = (splitCapacity ? data.engineering.equipment?.module.watt : undefined) ?? PANEL_WATT;
+  const modulesRaw = (splitCapacity ? data.engineering.equipment?.moduleCount : undefined) ?? Math.max(1, Math.ceil((systemKw * 1000) / panelWatt));
   const modulesDraw = Math.min(modulesRaw, MAX_DRAW);
-  const dcKwp = (modulesRaw * PANEL_WATT) / 1000;
-  const dcAc = systemKw > 0 ? dcKwp / systemKw : 1.16;
+  const dcKwp = (modulesRaw * panelWatt) / 1000;
+  const dcAc = inverterKw > 0 ? dcKwp / inverterKw : 1.16;
   const roofSqft = Math.round(modulesRaw * SQFT_PER_PANEL);
   const tilt = data.engineering.tiltDeg ?? 20;
   const city =
@@ -465,7 +468,7 @@ export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
             <div className={styles.engMetricRow}>
               <span>{copy.eng.stringTopo}</span>
               <strong className={styles.luxeNum}>
-                {strings} × {perString} @ {PANEL_WATT} Wp
+                {strings} × {perString} @ {panelWatt} Wp
               </strong>
               <small>{copy.eng.stringHint}</small>
             </div>
@@ -488,7 +491,7 @@ export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
             </div>
             <div className={styles.engChip}>
               <em>AC</em>
-              <strong className={styles.luxeNum}>{formatLuxeKw(systemKw)} kW</strong>
+              <strong className={styles.luxeNum}>{formatLuxeKw(inverterKw)} kW</strong>
             </div>
             <div className={styles.engChip}>
               <em>DC/AC</em>
@@ -512,7 +515,7 @@ export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
             <span className={styles.flowCode}>PV ARRAY</span>
             <strong>Modules</strong>
             <em className={styles.luxeNum}>
-              {modulesRaw}×{PANEL_WATT} Wp
+              {modulesRaw}×{panelWatt} Wp
             </em>
           </div>
           <FlowArrow />
@@ -527,7 +530,7 @@ export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
             <IconInv />
             <span className={styles.flowCode}>INVERTER</span>
             <strong>String INV</strong>
-            <em className={styles.luxeNum}>{formatLuxeKw(systemKw)} kW</em>
+            <em className={styles.luxeNum}>{formatLuxeKw(inverterKw)} kW</em>
           </div>
           <FlowArrow />
           <div className={styles.archNode}>

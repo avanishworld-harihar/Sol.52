@@ -1915,7 +1915,7 @@ export function AtelierRenderer({
                   : "Havells / Polycab",
                 spec: bomLine(
                   inverterItem,
-                  `${systemKw} kW Dual MPPT String Inverter`
+                  `${data.meta.inverterKw ?? systemKw} kW Dual MPPT String Inverter`
                 ),
                 warranty: inverterItem?.warranty || c.hw.warrantyInverter,
                 why: c.hw.whyInverter,

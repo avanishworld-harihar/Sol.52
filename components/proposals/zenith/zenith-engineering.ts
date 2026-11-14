@@ -53,7 +53,9 @@ export function buildZenithEngineeringModel(
   lang: ZenithLang
 ): ZenithEngineeringModel {
   const hi = lang === "hi";
-  const acKw = data.meta.systemKw > 0 ? data.meta.systemKw : 0;
+  const acKw = (data.meta.inverterKw ?? data.meta.systemKw) > 0
+    ? (data.meta.inverterKw ?? data.meta.systemKw)
+    : 0;
   const city = data.engineering.cityLabel?.trim() || data.meta.locationLine.split(",")[0]?.trim() || "";
   const tilt = data.engineering.tiltDeg ?? 20;
   const annualGen = annualUnits(data);

@@ -119,10 +119,13 @@ export function QuantumHardware({ data }: QuantumHardwareProps) {
   const { copy } = useQuantumLang();
   const bom = Array.isArray(data.bom) ? data.bom : [];
   const systemKw = Number(data.meta.systemKw) || 3;
-  const modules = quantumModuleCount(systemKw) || 6;
-  const acLabel = systemKw % 1 ? systemKw.toFixed(1) : String(systemKw);
+  const inverterKw = data.meta.inverterKw ?? systemKw;
+  const splitCapacity = Math.abs(inverterKw - systemKw) > 0.01;
+  const modules = ((splitCapacity ? data.engineering.equipment?.moduleCount : undefined) ?? quantumModuleCount(systemKw)) || 6;
+  const moduleWatt = (splitCapacity ? data.engineering.equipment?.module.watt : undefined) ?? QUANTUM_PANEL_WATT;
+  const acLabel = inverterKw % 1 ? inverterKw.toFixed(1) : String(inverterKw);
   const used = new Set<number>();
-  const defaults = copy.bom.rows(modules, QUANTUM_PANEL_WATT, acLabel);
+  const defaults = copy.bom.rows(modules, moduleWatt, acLabel);
   const makeOpts = { preferBaseBody: true as const, makeLabel: copy.bom.make };
 
   const panel = claimBom(bom, used, /module|panel|topcon|mono|waaree|adani|dcr/i);
