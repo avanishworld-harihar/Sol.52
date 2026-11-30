@@ -7,6 +7,7 @@ import { BUILT_IN_EQUIPMENT_LIBRARY, resolveInverterProfile, resolveModuleProfil
 import { parseInverterDatasheetText, parseModuleDatasheetText } from "@/lib/equipment-datasheet-parser";
 import { moduleCountForPlant } from "@/lib/commercial-bom-panels";
 import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
+import { proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
 
 export function validateEquipmentEngineeringGuards(): string[] {
   const errors: string[] = [];
@@ -68,6 +69,19 @@ export function validateEquipmentEngineeringGuards(): string[] {
   }
   if (verified.requiredRoofAreaSqFt <= 0 || verified.requiredRoofAreaM2 <= 0) {
     errors.push("[equipment-engineering] shared roof-area calculation is missing");
+  }
+  const savedBasis = {
+    targetAcKw: 5,
+    targetDcAcRatio: 1.1,
+    moduleCountOverride: 10,
+    module: { catalogId: waaree580.id, watt: 580 },
+    inverter: { catalogId: sungrow5.id, ratedAcKw: 5, phase: "single_phase" as const },
+  };
+  if (!proposalEquipmentSnapshotMatchesBasis(verified, savedBasis) ||
+    proposalEquipmentSnapshotMatchesBasis(verified, { ...savedBasis, moduleCountOverride: 8 }) ||
+    proposalEquipmentSnapshotMatchesBasis(verified, { ...savedBasis, module: { catalogId: "waaree-bin-03-700", watt: 700 } }) ||
+    proposalEquipmentSnapshotMatchesBasis(verified, { ...savedBasis, targetAcKw: 6 })) {
+    errors.push("[equipment-engineering] a saved Atelier design must refresh after its panel count, model or AC capacity changes");
   }
 
   const waaree700 = resolveModuleProfile(BUILT_IN_EQUIPMENT_LIBRARY, {

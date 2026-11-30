@@ -10,6 +10,9 @@ import { summarizeProposalDeck } from "@/lib/proposal-ppt";
 import { resolvePresetId } from "@/lib/proposal-preset-engine";
 import { shouldShowPdfWatermark } from "@/lib/billing/entitlements";
 import { buildProposalData } from "@/lib/proposal-data";
+import { ATELIER_PROPOSAL_PRESET_ID } from "@/lib/atelier-proposal-lock";
+import { getEquipmentLibrary } from "@/lib/equipment-library-store";
+import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
 import { ProposalWatermarkShell } from "@/components/proposals/proposal-watermark-shell";
 import { ProposalRenderer } from "@/components/proposals/ProposalRenderer";
 
@@ -58,7 +61,7 @@ export default async function PublicProposalPage({ params }: PageProps) {
   if (!proposal) notFound();
 
   const pricing = await getProposalPricingByProposalId(proposal.id);
-  const mergedInput = mergeProposalPricingIntoPptInput(proposal.ppt_input, pricing);
+  let mergedInput = mergeProposalPricingIntoPptInput(proposal.ppt_input, pricing);
   const liveSummary = summarizeProposalDeck(mergedInput);
 
   void trackProposalView(id).catch(() => undefined);
@@ -104,6 +107,18 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const surveyStatus = await getLeadSurveyStatus(leadId);
   const showSurveyWorkflowSection = isLeadSurveyCompleteForProposal(surveyStatus);
   const billAuditBacked = isProposalBillAuditBacked(mergedInput);
+
+  if (presetId === ATELIER_PROPOSAL_PRESET_ID) {
+    const snapshot = mergedInput.equipmentEngineeringSnapshot;
+    if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, getProposalEquipmentBasis(mergedInput, liveSummary))) {
+      mergedInput = {
+        ...mergedInput,
+        equipmentEngineeringSnapshot: buildProposalEquipmentSnapshot(
+          mergedInput, liveSummary, await getEquipmentLibrary(), proposal.generated_at
+        ),
+      };
+    }
+  }
 
   const data = buildProposalData(mergedInput, liveSummary, {
     generatedAt: proposal.generated_at,

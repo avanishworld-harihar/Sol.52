@@ -334,7 +334,7 @@ export type ProposalDeckSummary = {
   lang: ProposalLang;
 };
 
-const MONTH_KEYS: (keyof MonthlyUnits)[] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+export const MONTH_KEYS: readonly (keyof MonthlyUnits)[] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 
 const MONTH_ORDER_INDEX: Record<keyof MonthlyUnits, number> = {
   jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11
@@ -424,7 +424,7 @@ function computeTotalCalibration(rows: AuditRow[], monthActuals: Partial<Record<
   return { intercept, slopePerUnit };
 }
 
-function normalizeBillMonthToKey(raw?: string): keyof MonthlyUnits | null {
+export function normalizeBillMonthToKey(raw?: string): keyof MonthlyUnits | null {
   const s = String(raw || "").toLowerCase();
   if (s.includes("jan")) return "jan";
   if (s.includes("feb")) return "feb";

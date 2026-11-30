@@ -10,6 +10,9 @@ import { summarizeProposalDeck, type PremiumProposalPptInput } from "@/lib/propo
 import { PROPOSAL_PRESET_IDS } from "@/lib/proposal-preset-engine";
 import { normalizeSalesPremiumStyle } from "@/lib/sales-premium-styles";
 import { getProposalById } from "@/lib/proposals-store";
+import { ATELIER_PROPOSAL_PRESET_ID } from "@/lib/atelier-proposal-lock";
+import { getEquipmentLibrary } from "@/lib/equipment-library-store";
+import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
 import { bumpLeadStatus, upsertPipelineProject } from "@/lib/supabase";
 import type { MonthlyUnits } from "@/lib/types";
 
@@ -160,11 +163,26 @@ async function buildPptInputFromBody(
 export async function updateProposalDeckFromBody(
   proposalId: string,
   payload: ProposalDeckUpdateBody
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: "equipment_engineering_invalid" }> {
   const proposal = await getProposalById(proposalId);
   if (!proposal) return { ok: false, error: "not_found" };
 
-  const pptInput = await buildPptInputFromBody(payload, proposal.ppt_input);
+  let pptInput = await buildPptInputFromBody(payload, proposal.ppt_input);
+  const isAtelier = (payload.presetId ?? proposal.preset_id) === ATELIER_PROPOSAL_PRESET_ID;
+  if (isAtelier) {
+    const summary = summarizeProposalDeck(pptInput);
+    const basis = getProposalEquipmentBasis(pptInput, summary);
+    const previousBasis = getProposalEquipmentBasis(proposal.ppt_input, summarizeProposalDeck(proposal.ppt_input));
+    const snapshot = pptInput.equipmentEngineeringSnapshot;
+    if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, basis) ||
+      JSON.stringify(basis) !== JSON.stringify(previousBasis)) {
+      const refreshed = buildProposalEquipmentSnapshot(pptInput, summary, await getEquipmentLibrary());
+      if (refreshed.status === "invalid") {
+        return { ok: false, error: refreshed.errors.join(" "), code: "equipment_engineering_invalid" };
+      }
+      pptInput = { ...pptInput, equipmentEngineeringSnapshot: refreshed };
+    }
+  }
   const resCfg =
     parseResidentialConfig(pptInput.residentialConfig) ??
     parseResidentialConfig(proposal.ppt_input.residentialConfig);
@@ -196,7 +214,10 @@ export async function updateProposalDeckFromBody(
   const mergedPpt = mergeProposalPricingIntoPptInput(pptInput, pricing);
   const leadId = payload.leadId?.trim() || proposal.lead_id || null;
 
-  const ok = await persistMergedProposalDeck(proposalId, mergedPpt, { leadId });
+  const ok = await persistMergedProposalDeck(proposalId, mergedPpt, {
+    leadId,
+    presetId: isAtelier || proposal.preset_id === ATELIER_PROPOSAL_PRESET_ID ? payload.presetId : undefined,
+  });
   if (!ok) return { ok: false, error: "persist_failed" };
 
   if (leadId && !proposal.lead_id) {

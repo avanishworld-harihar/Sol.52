@@ -195,7 +195,7 @@ export const PROPOSAL_PRESET_REGISTRY: Record<ProposalPresetId, ProposalPreset> 
     id: "residential_premium_luxe",
     label: "Atelier",
     description:
-      "Warm cream Premium Luxe masterplan — residential sales layout, print-ready.",
+      "An ivory rooftop proposal with a plain-language roof plan, itemised quote and A4 layout.",
     bill_requirement: "optional",
     theme_hint: "residential",
     default_data_source: "requirement",

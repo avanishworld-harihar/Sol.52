@@ -43,7 +43,7 @@ import { getProposalById } from "@/lib/proposals-store";
 export async function persistMergedProposalDeck(
   proposalId: string,
   mergedPpt: PremiumProposalPptInput,
-  opts?: { leadId?: string | null }
+  opts?: { leadId?: string | null; presetId?: ProposalPresetId }
 ): Promise<boolean> {
   const client = createSupabaseAdmin() ?? supabase;
   if (!client) return false;
@@ -65,6 +65,7 @@ export async function persistMergedProposalDeck(
   if (opts && "leadId" in opts) {
     patch.lead_id = opts.leadId ?? null;
   }
+  if (opts?.presetId) patch.preset_id = opts.presetId;
   const { error } = await client.from("proposals").update(patch).eq("id", proposalId);
   if (error) {
     console.warn("[proposal-pricing-sync] persist failed:", error.message);

@@ -3,7 +3,7 @@
  * Independent of Golden editorial transform (do not import executive-premium-editorial).
  */
 
-import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposal-ppt";
+import { MONTH_KEYS, type PremiumProposalPptInput, type ProposalDeckSummary } from "@/lib/proposal-ppt";
 import { resolveInstallerNameForProposal } from "@/lib/proposal-branding-settings";
 import { enrichBomTechnicalRows } from "@/lib/proposal-bom-technical-detail";
 import type { ProposalData } from "@/lib/proposal-data/types";
@@ -11,7 +11,6 @@ import { buildWealthJourney } from "@/lib/proposal-data/build-wealth-journey";
 import { buildProposalEquipmentSnapshot } from "@/lib/proposal-equipment-snapshot";
 
 const SUMMER_INDICES = new Set([3, 4, 5, 6]);
-const PAYMENT_PCTS = ["40%", "30%", "15%", "15%"] as const;
 
 const DEFAULT_STEPS = [
   { title: "Site Survey", description: "Roof assessment and load verification." },
@@ -93,9 +92,11 @@ export function buildProposalData(
     const isSummer = SUMMER_INDICES.has(i);
     return {
       label: row.label.slice(0, 3),
+      monthKey: MONTH_KEYS[i],
       units: row.units,
       energyInr: row.energy,
       fixedInr: row.fixed,
+      fppasInr: row.fuel,
       dutyInr: row.duty + row.fuel + (row.other ?? 0),
       netInr: row.total,
       isSummerPeak: isSummer,
@@ -113,8 +114,9 @@ export function buildProposalData(
 
   const enrichedBom = enrichBomTechnicalRows(summary.bom, summary, { pptInput });
   const bom = enrichedBom.map((item) => ({
+    slot: item.slot,
     name: item.title.replace(/^Solar /, ""),
-    spec: item.spec.replace(/\s*×\s*/g, " × ").replace(/\s*x\s*/gi, " × "),
+    spec: item.spec.replace(/\s*×\s*/g, " × ").replace(/(\d)\s*x\s*(?=\d)/gi, "$1 × "),
     brand: item.brand,
     warranty: normalizeWarranty(item.warranty),
     description: bomDescription(item.title, item.brand),
@@ -134,7 +136,7 @@ export function buildProposalData(
   const bank = summary.bankDetails;
   const payments = summary.paymentMilestones.map((m, i) => ({
     label: `${m.step}. ${m.label}`,
-    pctLabel: PAYMENT_PCTS[i] ?? `${m.pct}%`,
+    pctLabel: `${m.pct}%`,
     amountInr: m.amountInr,
     isTotal: i === summary.paymentMilestones.length - 1,
   }));

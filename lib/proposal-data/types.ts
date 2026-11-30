@@ -5,9 +5,12 @@
 
 export type ProposalBillMonth = {
   label: string;
+  monthKey?: import("@/lib/types").MonthKey;
   units: number;
   energyInr: number;
   fixedInr: number;
+  /** Fuel / FPPAS component. Optional for older preview data. */
+  fppasInr?: number;
   dutyInr: number;
   netInr: number;
   isSummerPeak: boolean;
@@ -29,6 +32,7 @@ export type ProposalWealthPoint = {
 };
 
 export type ProposalBomItem = {
+  slot?: number;
   name: string;
   brand: string;
   spec: string;

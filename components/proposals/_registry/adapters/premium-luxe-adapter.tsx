@@ -13,12 +13,14 @@ export default function PremiumLuxeAdapter({
   data,
   pptInput,
   installerLogoUrl,
+  billAuditBacked,
 }: PresetRendererProps) {
   return (
     <AtelierRenderer
       data={data}
       pptInput={pptInput}
       installerLogoUrl={installerLogoUrl}
+      billAuditBacked={billAuditBacked}
     />
   );
 }

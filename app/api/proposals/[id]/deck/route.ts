@@ -21,8 +21,8 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     const payload = proposalDeckUpdateBodySchema.parse(await req.json());
     const result = await updateProposalDeckFromBody(id.trim(), payload);
     if (!result.ok) {
-      const status = result.error === "not_found" ? 404 : 503;
-      return NextResponse.json({ ok: false, error: result.error }, { status });
+      const status = result.error === "not_found" ? 404 : result.code === "equipment_engineering_invalid" ? 422 : 503;
+      return NextResponse.json({ ok: false, error: result.error, code: result.code }, { status });
     }
 
     const origin = req.headers.get("origin") || `${req.nextUrl.protocol}//${req.nextUrl.host}`;

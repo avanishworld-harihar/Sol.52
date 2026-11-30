@@ -7,12 +7,18 @@ import {
 } from "@/lib/equipment-library";
 import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposal-ppt";
 
-export function buildProposalEquipmentSnapshot(
+type ProposalEquipmentBasis = {
+  targetAcKw: number;
+  targetDcAcRatio?: number;
+  moduleCountOverride?: number | null;
+  module: Parameters<typeof resolveModuleProfile>[1];
+  inverter: Parameters<typeof resolveInverterProfile>[1];
+};
+
+export function getProposalEquipmentBasis(
   pptInput: PremiumProposalPptInput,
-  summary: ProposalDeckSummary,
-  library: EquipmentLibrary = BUILT_IN_EQUIPMENT_LIBRARY,
-  calculatedAt?: string
-): EquipmentEngineeringSnapshot {
+  summary: ProposalDeckSummary
+): ProposalEquipmentBasis {
   const config = pptInput.residentialConfig;
   const selection = config?.equipmentSelection;
   const panelRow = summary.bom.find((row) => /panel|module/i.test(row.title));
@@ -25,23 +31,51 @@ export function buildProposalEquipmentSnapshot(
     inverterRow?.brand?.split("/")[0]?.trim() ||
     "Unspecified";
 
-  return calculateEquipmentEngineering({
+  return {
     targetAcKw: summary.inverterKw ?? summary.systemKw,
     targetDcAcRatio: selection?.targetDcAcRatio,
     moduleCountOverride: summary.panels > 0 ? summary.panels : config?.solar?.moduleCountOverride,
-    module: resolveModuleProfile(library, {
+    module: {
       catalogId: selection?.moduleCatalogId,
       manufacturer: moduleManufacturer,
       model: selection?.moduleModel,
       watt: moduleWatt,
-    }),
-    inverter: resolveInverterProfile(library, {
+    },
+    inverter: {
       catalogId: selection?.inverterCatalogId,
       manufacturer: inverterManufacturer,
       model: selection?.inverterModel,
       ratedAcKw: summary.inverterKw ?? summary.systemKw,
       phase: config?.pricing?.connectionPhase,
-    }),
+    },
+  };
+}
+
+export function buildProposalEquipmentSnapshot(
+  pptInput: PremiumProposalPptInput,
+  summary: ProposalDeckSummary,
+  library: EquipmentLibrary = BUILT_IN_EQUIPMENT_LIBRARY,
+  calculatedAt?: string
+): EquipmentEngineeringSnapshot {
+  const basis = getProposalEquipmentBasis(pptInput, summary);
+  return calculateEquipmentEngineering({
+    ...basis,
+    module: resolveModuleProfile(library, basis.module),
+    inverter: resolveInverterProfile(library, basis.inverter),
     calculatedAt,
   });
+}
+
+export function proposalEquipmentSnapshotMatchesBasis(
+  snapshot: EquipmentEngineeringSnapshot,
+  basis: ProposalEquipmentBasis
+): boolean {
+  return (
+    (basis.moduleCountOverride == null || snapshot.moduleCount === basis.moduleCountOverride) &&
+    snapshot.module.watt === basis.module.watt &&
+    Math.abs(snapshot.targetAcKw - basis.targetAcKw) < 0.001 &&
+    (!basis.module.catalogId || snapshot.module.id === basis.module.catalogId) &&
+    (!basis.inverter.catalogId || snapshot.inverter.id === basis.inverter.catalogId) &&
+    (!basis.inverter.phase || snapshot.inverter.phase === basis.inverter.phase)
+  );
 }
