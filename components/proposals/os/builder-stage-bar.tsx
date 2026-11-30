@@ -14,6 +14,7 @@
  * compatibility with the existing builder logic.
  */
 
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   BarChart2,
@@ -68,6 +69,12 @@ export const COMMERCIAL_REQUIREMENT_STAGES: BuilderStage[] = [
     icon: <FileText className="h-3.5 w-3.5" />,
     anchor: "step-4-anchor",
   },
+];
+
+export const REQUIREMENT_STAGES: BuilderStage[] = [
+  { id: "client", number: 1, label: "ग्राहक की जरूरत", subLabel: "Customer & requirement", icon: <User />, anchor: "step-1-anchor" },
+  { id: "system", number: 2, label: "Solar system", subLabel: "Panels & inverter", icon: <Zap />, anchor: "step-3-anchor" },
+  { id: "proposal", number: 3, label: "तैयार करें", subLabel: "Preview & generate", icon: <FileText />, anchor: "step-4-anchor" },
 ];
 
 const STAGES: BuilderStage[] = [
@@ -129,19 +136,34 @@ export function BuilderStageBar({
   completedStages = [],
   stages: stagesOverride,
 }: Props) {
+  const [visibleStage, setVisibleStage] = useState(activeStageIndex);
   const completedSet = new Set(completedStages);
   const stages = stagesOverride ?? STAGES;
+
+  useEffect(() => {
+    const update = () => {
+      let next = 0;
+      stages.forEach((stage, index) => {
+        const el = document.getElementById(stage.anchor);
+        if (el && el.getBoundingClientRect().top <= 220) next = index;
+      });
+      setVisibleStage(next);
+    };
+    document.addEventListener("scroll", update, { capture: true, passive: true });
+    update();
+    return () => document.removeEventListener("scroll", update, true);
+  }, [stages]);
 
   return (
     <motion.div
       initial={{ opacity: 0, y: -6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, delay: 0.05 }}
-      className="mb-4 overflow-x-auto"
+      className="sticky top-2 z-20 mb-5 overflow-x-auto"
     >
       <div className="flex min-w-max items-stretch gap-0 rounded-2xl border border-slate-200/80 bg-white/80 p-1 shadow-sm backdrop-blur-sm dark:border-slate-700/60 dark:bg-slate-800/70 sm:min-w-0">
         {stages.map((stage, i) => {
-          const isActive = i === activeStageIndex;
+          const isActive = i === visibleStage;
           const isDone = completedSet.has(i);
           const isLast = i === stages.length - 1;
 
@@ -149,13 +171,14 @@ export function BuilderStageBar({
             <div key={stage.id} className="flex items-center">
               <button
                 type="button"
-                onClick={() => scrollToAnchor(stage.anchor)}
-                className={`group flex items-center gap-2 rounded-xl px-3 py-2 text-left transition-all sm:px-4 sm:py-2.5 ${
+                aria-current={isActive ? "step" : undefined}
+                onClick={() => { setVisibleStage(i); scrollToAnchor(stage.anchor); }}
+                className={`group flex items-center gap-2 min-h-12 rounded-xl px-3 py-2 text-left transition-all sm:px-4 sm:py-2.5 ${
                   isActive
-                    ? "bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-900"
+                    ? "bg-teal-700 text-white shadow-sm dark:bg-teal-700 dark:text-white"
                     : isDone
                       ? "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700/50"
-                      : "text-slate-400 hover:bg-slate-50 dark:text-slate-500 dark:hover:bg-slate-700/30"
+                      : "text-slate-600 hover:bg-slate-50 dark:text-slate-500 dark:hover:bg-slate-700/30"
                 }`}
               >
                 {/* Step circle / check */}
@@ -176,8 +199,8 @@ export function BuilderStageBar({
                 </div>
 
                 {/* Label */}
-                <div className="hidden sm:block">
-                  <p className={`text-xs font-bold leading-none ${isActive ? "text-white dark:text-slate-900" : ""}`}>
+                <div className="block">
+                  <p className={`text-xs font-bold leading-none ${isActive ? "text-white" : ""}`}>
                     {stage.label}
                   </p>
                   <p
@@ -189,7 +212,7 @@ export function BuilderStageBar({
                   </p>
                 </div>
                 {/* Mobile: icon only */}
-                <span className="sm:hidden">{stage.icon}</span>
+                <span className="hidden">{stage.icon}</span>
               </button>
 
               {/* Connector line between stages */}

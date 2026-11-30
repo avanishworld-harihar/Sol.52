@@ -153,12 +153,12 @@ export function ProposalOSHeader({ presetId, onChangePreset, customerName }: Pro
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-      className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+      className="mb-4 flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 dark:border-slate-800 dark:bg-slate-900 sm:flex-row sm:items-center sm:justify-between"
     >
       {/* Left: wordmark + preset badge */}
       <div className="flex items-center gap-3">
         {/* Proposal OS icon */}
-        <div className="relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-600 shadow-md shadow-orange-300/30 dark:shadow-orange-900/40">
+        <div className="relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-teal-700 shadow-sm">
           <Zap className="h-5 w-5 text-white" />
           <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-400 dark:border-slate-900" />
         </div>
@@ -166,7 +166,7 @@ export function ProposalOSHeader({ presetId, onChangePreset, customerName }: Pro
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-50 sm:text-lg">
-              Proposal OS
+              Proposal workspace
             </h1>
             {/* Breadcrumb arrow if customer selected */}
             {customerName && (

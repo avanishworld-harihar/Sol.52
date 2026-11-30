@@ -34,7 +34,7 @@ function commercialRateMapFromCard(
   return map;
 }
 
-export function InstallerRateCardWorkspace() {
+export function InstallerRateCardWorkspace({ embedded = false }: { embedded?: boolean }) {
   const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -128,7 +128,7 @@ export function InstallerRateCardWorkspace() {
           <strong>Residential</strong> and <strong>Commercial</strong>. Enter DCR and Non-DCR
           amounts per kW row (supports large C&amp;I ladders through 500 kW+).
         </p>
-        <p className="mt-2 text-[11px] text-slate-500">
+        {!embedded && <p className="mt-2 text-[11px] text-slate-500">
           <Link
             href={buildNewProposalHref()}
             onClick={prepareNewProposalNavigation}
@@ -137,7 +137,7 @@ export function InstallerRateCardWorkspace() {
             New proposal
           </Link>{" "}
           → pricing studio &quot;Save&quot; also syncs residential edits back here.
-        </p>
+        </p>}
       </div>
 
       <section>

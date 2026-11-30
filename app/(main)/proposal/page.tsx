@@ -1,6 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import { REQUIREMENT_STAGES } from "@/components/proposals/os/builder-stage-bar";
+import { BuilderTools } from "@/components/proposals/os/builder-tools";
 import { useLanguage } from "@/lib/language-context";
 import {
   applyTariffCategoryOverride,
@@ -3234,6 +3236,11 @@ function ProposalPageContent() {
           customerName={osCustomerName || undefined}
         />
 
+        <BuilderTools presetId={osPresetId} onSelectPreset={(id) => {
+          setOsPresetId(id);
+          setProposalLayout(getPresetDefaultLayout(id));
+        }} />
+
         {/* OS layout: form (flex-1) + live preview panel (fixed width, desktop) */}
         <div className="flex items-start gap-4 lg:gap-6">
           {/* Main builder column */}
@@ -3241,7 +3248,8 @@ function ProposalPageContent() {
             <BuilderStageBar
               presetId={osPresetId}
               activeStageIndex={osActiveStageIndex}
-              completedStages={osCompletedStages}
+              stages={hideBillUploadSteps ? REQUIREMENT_STAGES : undefined}
+              completedStages={hideBillUploadSteps ? osCompletedStages.filter(i => i !== 1).map(i => i === 2 ? 1 : i) : osCompletedStages}
             />
 
             {/* Commercial Executive — Category selector (PHASE A) */}

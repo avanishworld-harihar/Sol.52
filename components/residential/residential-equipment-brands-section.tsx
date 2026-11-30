@@ -13,6 +13,7 @@ import {
   resolveModuleProfile,
   type EquipmentLibrary,
 } from "@/lib/equipment-library";
+import { EngineeringExplainer } from "@/components/proposals/os/engineering-explainer";
 import { calculateEquipmentEngineering } from "@/lib/equipment-engineering";
 import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
 import { moduleCountForResidential } from "@/lib/residential-solar-engine";
@@ -614,6 +615,7 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                 <a href={liveEngineering.inverter.source.url} target="_blank" rel="noreferrer">Inverter source ↗</a>
               ) : null}
             </div>
+            <EngineeringExplainer design={liveEngineering} />
             <div className="mt-2 grid gap-2 text-[11px] sm:grid-cols-3">
               <p>
                 <span className="font-bold">Strings:</span>{" "}
