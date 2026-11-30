@@ -5,6 +5,8 @@ import {
 } from "@/lib/equipment-engineering";
 import { BUILT_IN_EQUIPMENT_LIBRARY, resolveInverterProfile, resolveModuleProfile } from "@/lib/equipment-library";
 import { parseInverterDatasheetText, parseModuleDatasheetText } from "@/lib/equipment-datasheet-parser";
+import { moduleCountForPlant } from "@/lib/commercial-bom-panels";
+import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
 
 export function validateEquipmentEngineeringGuards(): string[] {
   const errors: string[] = [];
@@ -66,6 +68,81 @@ export function validateEquipmentEngineeringGuards(): string[] {
   }
   if (verified.requiredRoofAreaSqFt <= 0 || verified.requiredRoofAreaM2 <= 0) {
     errors.push("[equipment-engineering] shared roof-area calculation is missing");
+  }
+
+  const waaree700 = resolveModuleProfile(BUILT_IN_EQUIPMENT_LIBRARY, {
+    manufacturer: "Waaree", watt: 700,
+  });
+  const polycab15 = resolveInverterProfile(BUILT_IN_EQUIPMENT_LIBRARY, {
+    manufacturer: "Polycab", ratedAcKw: 15, phase: "three_phase",
+  });
+  if (waaree700.verification !== "verified" || waaree700.vocV !== 48.58 || waaree700.impA !== 17.29 ||
+      polycab15.model !== "PSIT-15K-SM3" || polycab15.mpptInputs?.[0]?.maxInputCurrentA !== 15 ||
+      polycab15.mpptInputs?.[1]?.strings !== 2) {
+    errors.push("[equipment-engineering] official Waaree 700 W / Polycab 15 kW datasheet values are missing");
+  }
+  const quotedModules = moduleCountForPlant(15, 700);
+  const incompatible = calculateEquipmentEngineering({
+    targetAcKw: 15,
+    moduleCountOverride: quotedModules,
+    module: waaree700,
+    inverter: polycab15,
+    calculatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  if (quotedModules !== 22 || incompatible.moduleCount !== quotedModules ||
+      incompatible.status !== "invalid" || !incompatible.errors.some((message) => /MPPT 1:.*current/i.test(message))) {
+    errors.push("[equipment-engineering] 22 quoted Waaree modules must be rejected against Polycab's MPPT 1 current limit");
+  }
+  const suggested = recommendCompatibleInverters(BUILT_IN_EQUIPMENT_LIBRARY, incompatible, "three_phase");
+  const solis = suggested.find(({ inverter }) => inverter.model === "S5-GR3P15K(21A)");
+  if (!solis || solis.design.moduleCount !== 22 || solis.design.stringSizes.join("+") !== "11+11" ||
+      !explainEngineeringInHindi(incompatible).includes("15 A")) {
+    errors.push("[equipment-engineering] Hindi guidance must suggest a verified 15 kW inverter for the 22-panel case");
+  }
+  if (solis) {
+    const sameBrandFixture = {
+      ...solis.inverter,
+      id: "guard-polycab-verified-alternative",
+      manufacturer: "Polycab",
+    };
+    const sameBrandFirst = recommendCompatibleInverters({
+      ...BUILT_IN_EQUIPMENT_LIBRARY,
+      inverters: [...BUILT_IN_EQUIPMENT_LIBRARY.inverters, sameBrandFixture],
+    }, incompatible, "three_phase");
+    if (sameBrandFirst[0]?.inverter.id !== sameBrandFixture.id) {
+      errors.push("[equipment-engineering] a verified compatible model of the selected brand must rank first");
+    }
+  }
+  const sameBrandLeads = recommendSameBrandModelsToCheck(BUILT_IN_EQUIPMENT_LIBRARY, incompatible, "three_phase");
+  const polycab17 = sameBrandLeads.find(({ inverter }) => inverter.model === "PSIT-17K");
+  if (!polycab17 || polycab17.design.status !== "indicative" ||
+      polycab17.design.moduleCount !== 22 || polycab17.design.stringSizes.join("+") !== "11+11" ||
+      sameBrandLeads.some(({ inverter }) => inverter.ratedAcKw > 17) ||
+      suggested.some(({ inverter }) => inverter.ratedAcKw > 17)) {
+    errors.push("[equipment-engineering] 15 kW guidance must stay within 15–17 kW and mark the legacy Polycab lead for review");
+  }
+  const compatible = calculateEquipmentEngineering({
+    targetAcKw: 15,
+    moduleCountOverride: 20,
+    module: waaree700,
+    inverter: polycab15,
+    calculatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  if (compatible.status !== "indicative" || compatible.stringSizes.join("+") !== "20" ||
+      compatible.mpptAssignments[0]?.mppt !== 2 ||
+      compatible.maxInputCurrentPerMpptA > 30 ||
+      !compatible.warnings.some((warning) => /connector/i.test(warning))) {
+    errors.push("[equipment-engineering] Polycab MPPT 2 requires connector-current confirmation");
+  }
+  const overLimit = calculateEquipmentEngineering({
+    targetAcKw: 15,
+    moduleCountOverride: 21,
+    module: waaree700,
+    inverter: polycab15,
+    calculatedAt: "2026-01-01T00:00:00.000Z",
+  });
+  if (overLimit.status !== "invalid" || overLimit.maxModulesPerString !== 20) {
+    errors.push("[equipment-engineering] 21 modules should exceed the verified Polycab string capacity");
   }
 
   for (const manufacturer of ["Polycab", "Waaree", "Havells", "Vesole", "Luminous"]) {

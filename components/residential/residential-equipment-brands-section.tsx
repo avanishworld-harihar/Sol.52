@@ -14,6 +14,8 @@ import {
   type EquipmentLibrary,
 } from "@/lib/equipment-library";
 import { calculateEquipmentEngineering } from "@/lib/equipment-engineering";
+import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
+import { moduleCountForResidential } from "@/lib/residential-solar-engine";
 import {
   addInverterPresetToCatalog,
   addWirePresetToCatalog,
@@ -119,7 +121,7 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
     return calculateEquipmentEngineering({
       targetAcKw: solar.inverterCapacityKw ?? solar.plantCapacityKw,
       targetDcAcRatio: config.equipmentSelection?.targetDcAcRatio,
-      moduleCountOverride: solar.moduleCountOverride,
+      moduleCountOverride: moduleCountForResidential(solar),
       module: moduleProfile,
       inverter,
     });
@@ -132,12 +134,21 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
     equipmentLibrary,
     config.inverterBrandOptions,
     pricing.connectionPhase,
-    solar.brand,
-    solar.moduleCountOverride,
-    solar.plantCapacityKw,
-    solar.inverterCapacityKw,
-    solar.watt,
+    solar,
   ]);
+
+  const recommendedInverters = useMemo(() =>
+    equipmentLibrary && liveEngineering?.status === "invalid"
+      ? recommendCompatibleInverters(equipmentLibrary, liveEngineering, pricing.connectionPhase)
+      : [],
+    [equipmentLibrary, liveEngineering, pricing.connectionPhase]
+  );
+  const sameBrandModelsToCheck = useMemo(() =>
+    equipmentLibrary && liveEngineering?.status === "invalid"
+      ? recommendSameBrandModelsToCheck(equipmentLibrary, liveEngineering, pricing.connectionPhase)
+      : [],
+    [equipmentLibrary, liveEngineering, pricing.connectionPhase]
+  );
 
   useEffect(() => {
     let active = true;
@@ -529,7 +540,16 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-white/15 dark:bg-slate-950 dark:text-white"
             >
               <option value="">Auto match by brand + capacity</option>
-              {(equipmentLibrary?.inverters ?? []).map((entry) => (
+              {(equipmentLibrary?.inverters ?? []).slice().sort((a, b) => {
+                const selectedBrand = invOpts[0]?.brand.toLowerCase();
+                const brandRank = Number(b.manufacturer.toLowerCase() === selectedBrand) -
+                  Number(a.manufacturer.toLowerCase() === selectedBrand);
+                if (brandRank) return brandRank;
+                const verificationRank = Number(b.verification === "verified") - Number(a.verification === "verified");
+                if (verificationRank) return verificationRank;
+                return Math.abs(a.ratedAcKw - (solar.inverterCapacityKw ?? solar.plantCapacityKw)) -
+                  Math.abs(b.ratedAcKw - (solar.inverterCapacityKw ?? solar.plantCapacityKw));
+              }).map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.manufacturer} {entry.model} · {entry.ratedAcKw} kW · {entry.phase.replace("_", " ")} · {entry.verification.replace("_", " ")}
                 </option>
@@ -574,19 +594,38 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
-                Live engineering · {liveEngineering.status}
+                इंजीनियरिंग जाँच · {liveEngineering.status === "invalid" ? "बदलाव ज़रूरी" :
+                  liveEngineering.status === "indicative" ? "डेटाशीट की पुष्टि बाकी" : "डेटाशीट के आधार पर सही"}
               </p>
               <p className="text-xs font-bold text-slate-900 dark:text-white">
                 {liveEngineering.moduleCount} modules · {liveEngineering.actualDcKw.toFixed(2)} kWp · DC/AC {liveEngineering.dcAcRatio.toFixed(2)}
               </p>
             </div>
+            <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+              Basis: {liveEngineering.module.manufacturer} {liveEngineering.module.model} ({liveEngineering.module.verification.replace("_", " ")})
+              {" · "}{liveEngineering.inverter.manufacturer} {liveEngineering.inverter.model} ({liveEngineering.inverter.verification.replace("_", " ")})
+              {" · "}Assumed cell temperatures: 2°C cold / 70°C hot; confirm site conditions before installation.
+            </p>
+            <div className="mt-1 flex flex-wrap gap-3 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
+              {liveEngineering.module.source.url ? (
+                <a href={liveEngineering.module.source.url} target="_blank" rel="noreferrer">Module source ↗</a>
+              ) : null}
+              {liveEngineering.inverter.source.url ? (
+                <a href={liveEngineering.inverter.source.url} target="_blank" rel="noreferrer">Inverter source ↗</a>
+              ) : null}
+            </div>
             <div className="mt-2 grid gap-2 text-[11px] sm:grid-cols-3">
               <p>
                 <span className="font-bold">Strings:</span>{" "}
-                {liveEngineering.stringSizes.length > 0 ? liveEngineering.stringSizes.join(" + ") : "invalid"}
+                {liveEngineering.mpptAssignments.length > 0
+                  ? liveEngineering.mpptAssignments.map((assignment) =>
+                      `MPPT ${assignment.mppt}: ${assignment.stringSizes.join(" + ")}`
+                    ).join(" · ")
+                  : "No valid arrangement"}
               </p>
               <p>
-                <span className="font-bold">Cold Voc:</span> {liveEngineering.maxStringVocColdV} V
+                <span className="font-bold">Cold Voc:</span>{" "}
+                {liveEngineering.stringCount > 0 ? `${liveEngineering.maxStringVocColdV} V` : "—"}
               </p>
               <p>
                 <span className="font-bold">Roof:</span>{" "}
@@ -595,10 +634,83 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                   : "exact module dimensions required"}
               </p>
             </div>
-            {[...liveEngineering.errors, ...liveEngineering.warnings].length > 0 ? (
-              <p className="mt-2 text-[11px] font-semibold leading-relaxed text-slate-700 dark:text-slate-300">
-                {[...liveEngineering.errors, ...liveEngineering.warnings].join(" ")}
+            {liveEngineering.status === "invalid" ? (
+              <div className="mt-3 rounded-lg border border-red-200 bg-white/80 p-3 dark:border-red-900/60 dark:bg-slate-950/40" role="alert">
+                <p className="text-sm font-bold text-red-900 dark:text-red-200">यह मॉडल अभी क्यों नहीं चलेगा?</p>
+                <p className="mt-1 text-sm leading-relaxed text-slate-800 dark:text-slate-200">
+                  {explainEngineeringInHindi(liveEngineering)}
+                </p>
+                {sameBrandModelsToCheck.length > 0 ? (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs font-bold text-amber-900 dark:text-amber-200">पहले इसी ब्रांड के मॉडल देखें · पुष्टि बाकी</p>
+                    {sameBrandModelsToCheck.map(({ inverter, design }) => (
+                      <div key={inverter.id} className="rounded-lg border border-amber-300 bg-amber-50/80 p-2 text-xs dark:border-amber-900/60 dark:bg-amber-950/20">
+                        <p className="font-bold text-slate-900 dark:text-white">{inverter.manufacturer} {inverter.model} · {inverter.ratedAcKw} kW</p>
+                        <p className="mt-1 leading-relaxed text-amber-950 dark:text-amber-100">
+                          उपलब्ध डेटाशीट के MPPT आँकड़ों से {design.mpptAssignments.map(({ mppt, stringSizes }) => `MPPT ${mppt}: ${stringSizes.join("+")}`).join(" · ")} पैनल की योजना बनती है।
+                          हर string के connector की करंट सीमा अभी पुष्टि में है; इसे installation के लिए final न मानें।
+                          {inverter.ratedAcKw !== liveEngineering.targetAcKw ? ` यह ${liveEngineering.targetAcKw} kW के बजाय ${inverter.ratedAcKw} kW inverter है; उत्पादन और कीमत फिर जाँचें।` : ""}
+                          {inverter.id === "polycab-psit-17k-4g-legacy" ? " यह पुराने Polycab catalogue का मॉडल है; बाजार में उपलब्धता भी निर्माता से पूछें।" : ""}
+                        </p>
+                        {inverter.source.url ? <a className="mt-1 inline-block font-semibold text-sky-700 underline dark:text-sky-300" href={inverter.source.url} target="_blank" rel="noreferrer">आधिकारिक डेटाशीट देखें ↗</a> : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+                {recommendedInverters.length > 0 ? (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">जाँचे हुए मॉडल · इसी ब्रांड को पहली प्राथमिकता</p>
+                    {recommendedInverters.map(({ inverter, design }) => (
+                      <div key={inverter.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 p-2 dark:border-emerald-900/50 dark:bg-emerald-950/20">
+                        <div>
+                          <p className="text-xs font-bold text-slate-900 dark:text-white">
+                            {inverter.manufacturer} {inverter.model} · {inverter.ratedAcKw} kW
+                            {inverter.manufacturer.toLowerCase() === liveEngineering.inverter.manufacturer.toLowerCase() ? " · आपका चुना ब्रांड" : ""}
+                          </p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                            {design.mpptAssignments.map(({ mppt, stringSizes }) => `MPPT ${mppt}: ${stringSizes.join("+")}`).join(" · ")} पैनल
+                          </p>
+                          {inverter.ratedAcKw !== liveEngineering.targetAcKw ? <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">क्षमता {liveEngineering.targetAcKw} से {inverter.ratedAcKw} kW होगी; कीमत और ग्रिड स्वीकृति फिर जाँचें।</p> : null}
+                          {inverter.source.url ? <a className="text-[11px] font-semibold text-sky-700 underline dark:text-sky-300" href={inverter.source.url} target="_blank" rel="noreferrer">डेटाशीट देखें ↗</a> : null}
+                        </div>
+                        <button type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800" onClick={() => emit({
+                          ...config,
+                          solar: { ...solar, inverterCapacityKw: inverter.ratedAcKw },
+                          inverterBrandOptions: [
+                            { brand: inverter.manufacturer },
+                            ...invOpts.filter((entry) => entry.brand.toLowerCase() !== inverter.manufacturer.toLowerCase()),
+                          ],
+                          pricing: { ...pricing, connectionPhase: pricing.connectionPhase ?? inverter.phase },
+                          equipmentSelection: { ...config.equipmentSelection, inverterCatalogId: inverter.id, inverterModel: inverter.model },
+                        })}>यह मॉडल चुनें</button>
+                      </div>
+                    ))}
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">चुनने के बाद साइट का तापमान, ग्रिड फेज और असली मॉडल नंबर जाँचें।</p>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">इस क्षमता और फेज में अभी library में कोई दूसरा जाँचा हुआ मॉडल नहीं मिला। Exact datasheet वाला मॉडल जोड़ें या पैनल/inverter संयोजन बदलें।</p>
+                )}
+              </div>
+            ) : null}
+            {liveEngineering.status === "indicative" ? (
+              <p className="mt-2 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                {liveEngineering.warnings.some((warning) => /connector/i.test(warning))
+                  ? "इस inverter की डेटाशीट में हर string connector की करंट सीमा नहीं दी है। MPPT का कुल करंट सही दिखने पर भी सुरक्षित installation की पुष्टि नहीं हो सकती। निर्माता से यह सीमा लिखित में जाँचें या नीचे जाँचा हुआ दूसरा मॉडल चुनें।"
+                  : "चुने गए पैनल या inverter के exact model की verified datasheet अभी library में नहीं है। यह शुरुआती अनुमान है; ऊपर exact model चुनें।"}
               </p>
+            ) : null}
+            {liveEngineering.errors.length > 0 ? (
+              <details className="mt-2 text-[11px] text-red-800 dark:text-red-300">
+                <summary className="cursor-pointer font-semibold">तकनीकी विवरण</summary>
+                <ul className="mt-1 list-disc space-y-1 pl-4 leading-relaxed">
+                  {liveEngineering.errors.map((error) => <li key={error}>{error}</li>)}
+                </ul>
+              </details>
+            ) : null}
+            {liveEngineering.warnings.length > 0 ? (
+              <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
+                {liveEngineering.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+              </ul>
             ) : null}
           </div>
         ) : null}

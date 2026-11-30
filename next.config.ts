@@ -30,6 +30,13 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
   serverExternalPackages: ["pdf-parse", "pdfjs-dist"],
+  outputFileTracingIncludes: {
+    "/api/equipment-library/sync": [
+      "./node_modules/@napi-rs/canvas/**/*",
+      "./node_modules/@napi-rs/canvas-linux-x64-gnu/**/*",
+      "./node_modules/@napi-rs/canvas-linux-x64-musl/**/*"
+    ]
+  },
   images: {
     formats: ["image/avif", "image/webp"]
   },

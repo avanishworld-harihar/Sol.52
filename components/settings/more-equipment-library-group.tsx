@@ -52,7 +52,8 @@ export function MoreEquipmentLibraryGroup() {
 
   const entries = library ? [...library.modules, ...library.inverters] : [];
   const verified = entries.filter((entry) => entry.verification === "verified").length;
-  const review = library?.sources.filter((source) => source.status === "review_required").length ?? 0;
+  const review = (library?.sources.filter((source) => source.status === "review_required").length ?? 0) +
+    entries.filter((entry) => entry.verification === "review_required").length;
   const failedSources = library?.sources.filter((source) => source.status === "fetch_failed").length ?? 0;
   const healthySources = library?.sources.filter((source) => source.status === "current").length ?? 0;
 

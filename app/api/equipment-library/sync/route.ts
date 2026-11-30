@@ -3,7 +3,7 @@ import { getEquipmentLibrary, saveEquipmentLibrary } from "@/lib/equipment-libra
 import { syncOfficialEquipmentLibrary } from "@/lib/equipment-library-sync";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 function authorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET?.trim();
@@ -16,9 +16,15 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   try {
-    const current = await getEquipmentLibrary();
+    const current = await getEquipmentLibrary({ requirePersistence: true });
     const next = await syncOfficialEquipmentLibrary(current);
     const persisted = await saveEquipmentLibrary(next);
+    if (!persisted) {
+      return NextResponse.json(
+        { ok: false, error: "Equipment library sync could not be persisted." },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({
       ok: true,
       persisted,

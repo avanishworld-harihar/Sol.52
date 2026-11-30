@@ -38,25 +38,34 @@ export const equipmentLibrarySchema = z.object({
 export type EquipmentLibrary = z.infer<typeof equipmentLibrarySchema>;
 export type EquipmentSourceState = z.infer<typeof equipmentSourceStateSchema>;
 
-const waaree700: PvModuleProfile = {
-  ...buildIndicativeModuleProfile({
-    manufacturer: "Waaree",
-    model: "BiN-03-700",
-    watt: 700,
-  }),
-  id: "waaree-bin-03-700",
-  model: "BiN-03-700",
-  technology: "TOPCon N-Type bifacial",
-  efficiencyPct: 22.32,
-  widthMm: 1302,
-  heightMm: 2390,
+const WAAREE_BIN03_SOURCE =
+  "https://waaree.com/wp-content/uploads/2024/02/ELITE-SERIES-BiN-03-680-715-WEL-EPD-680-715-132-BiN-HC-07-03.01.2025.pdf";
+
+// STC rows and dimensions from Waaree's BiN-03 datasheet (revision 07, 03.01.2025).
+const waareeBin03Modules: PvModuleProfile[] = [
+  [700, 40.49, 17.29, 18.31, 48.58, 22.53],
+  [710, 40.9, 17.36, 18.39, 48.97, 22.86],
+].map(([watt, vmpV, impA, iscA, vocV, efficiencyPct]) => ({
+  id: `waaree-bin-03-${watt}`,
+  manufacturer: "Waaree",
+  model: `BiN-03-${watt}`,
+  watt,
+  technology: "N-Type TOPCon bifacial dual-glass",
+  vocV,
+  vmpV,
+  iscA,
+  impA,
+  vocTempCoeffPctC: -0.26,
+  pmaxTempCoeffPctC: -0.3,
+  maxSystemVoltageV: 1_500,
+  efficiencyPct,
+  widthMm: 1_303,
+  heightMm: 2_384,
   cells: "132 half-cut",
-  verification: "review_required",
-  source: {
-    kind: "manufacturer_page",
-    url: "https://shop.waaree.com/waaree-700wp-topcon-n-type-bifacial-solar-panel-m12-g2g-132-cells-dual-glass-high-efficiency-solar-module-for-rooftop-commercial-use/",
-  },
-};
+  verification: "verified",
+  revision: 2,
+  source: { kind: "manufacturer_datasheet", url: WAAREE_BIN03_SOURCE },
+}));
 
 const WAAREE_BIN08_SOURCE =
   "https://waaree.com/upload/media/elite_series_bin_08_565_600_wel_epd_565_600_144_bin_hc_09_03012025_1756378918.pdf";
@@ -196,6 +205,360 @@ const sungrowSg110cx: InverterProfile = {
   },
 };
 
+// The two PSIT-15K-SM3 MPPTs have different aggregate current and string
+// counts. MPPT 2's per-connector limit is unpublished, so review is required.
+const polycabPsit15kSm3: InverterProfile = {
+  id: "polycab-psit-15k-sm3",
+  manufacturer: "Polycab",
+  model: "PSIT-15K-SM3",
+  ratedAcKw: 15,
+  phase: "three_phase",
+  maxDcVoltageV: 1_100,
+  startupVoltageV: 180,
+  mpptMinV: 160,
+  mpptMaxV: 1_000,
+  mpptCount: 2,
+  stringsPerMppt: 2,
+  maxInputCurrentPerMpptA: 30,
+  maxShortCircuitCurrentPerMpptA: 40,
+  mpptInputs: [
+    { strings: 1, maxInputCurrentA: 15, maxShortCircuitCurrentA: 20 },
+    { strings: 2, maxInputCurrentA: 30, maxShortCircuitCurrentA: 40 },
+  ],
+  verification: "review_required",
+  revision: 1,
+  source: {
+    kind: "manufacturer_datasheet",
+    url: "https://cms.polycab.com/media/gikbbhec/polycab-solar-catalogue-2025_v9_web.pdf",
+  },
+};
+
+const POLYCAB_SOLAR_CATALOGUE_2025_SOURCE =
+  "https://cms.polycab.com/media/gikbbhec/polycab-solar-catalogue-2025_v9_web.pdf";
+
+// Polycab 2025 catalogue, page 06: one PV input and one MPPT, so the 20 A
+// published input rating is also the physical string limit for these models.
+const polycabSingleStringThreePhaseModels: InverterProfile[] = [5, 6, 8, 10].map(
+  (ratingKw) => ({
+    id: `polycab-psit-${ratingKw}k-sm1r2`,
+    manufacturer: "Polycab",
+    model: `PSIT-${ratingKw}K-SM1R2`,
+    ratedAcKw: ratingKw,
+    phase: "three_phase",
+    maxDcVoltageV: 1_100,
+    startupVoltageV: 180,
+    mpptMinV: 160,
+    mpptMaxV: 1_000,
+    mpptCount: 1,
+    stringsPerMppt: 1,
+    maxInputCurrentPerMpptA: 20,
+    maxShortCircuitCurrentPerMpptA: 30,
+    mpptInputs: [{
+      strings: 1,
+      maxInputCurrentA: 20,
+      maxShortCircuitCurrentA: 30,
+      maxInputCurrentPerStringA: 20,
+    }],
+    verification: "verified",
+    revision: 1,
+    source: { kind: "manufacturer_datasheet", url: POLYCAB_SOLAR_CATALOGUE_2025_SOURCE },
+  })
+);
+
+// Polycab 2025 catalogue, page 08. These are real model specifications, but
+// the catalogue gives aggregate MPPT current and 2/2 string inputs without a
+// separate current limit for each physical string connector. Keep them in
+// review_required until Polycab confirms that limit for high-current modules.
+const polycabDualMpptModels: InverterProfile[] = [
+  { ratingKw: 20, inputCurrentA: [30, 30], shortCircuitCurrentA: [40, 40] },
+  { ratingKw: 25, inputCurrentA: [30, 30], shortCircuitCurrentA: [40, 40] },
+  { ratingKw: 30, inputCurrentA: [40, 30], shortCircuitCurrentA: [50, 37.5] },
+].map(({ ratingKw, inputCurrentA, shortCircuitCurrentA }) => ({
+  id: `polycab-psit-${ratingKw}k-sm4`,
+  manufacturer: "Polycab",
+  model: `PSIT-${ratingKw}K-SM4`,
+  ratedAcKw: ratingKw,
+  phase: "three_phase",
+  maxDcVoltageV: 1_100,
+  startupVoltageV: 180,
+  mpptMinV: 160,
+  mpptMaxV: 1_000,
+  mpptCount: 2,
+  stringsPerMppt: 2,
+  maxInputCurrentPerMpptA: Math.max(...inputCurrentA),
+  maxShortCircuitCurrentPerMpptA: Math.max(...shortCircuitCurrentA),
+  mpptInputs: inputCurrentA.map((maxInputCurrentA, index) => ({
+    strings: 2,
+    maxInputCurrentA,
+    maxShortCircuitCurrentA: shortCircuitCurrentA[index],
+  })),
+  verification: "review_required",
+  revision: 1,
+  source: { kind: "manufacturer_datasheet", url: POLYCAB_SOLAR_CATALOGUE_2025_SOURCE },
+}));
+
+// Polycab's older 4G-series catalogue lists a 17 kW model. The 2025 range
+// does not list it, and the older sheet omits per-connector current ratings.
+// Keep both electrical suitability and present-day availability under review.
+const polycabPsit17kLegacy: InverterProfile = {
+  id: "polycab-psit-17k-4g-legacy",
+  manufacturer: "Polycab",
+  model: "PSIT-17K",
+  ratedAcKw: 17,
+  phase: "three_phase",
+  maxPvPowerKw: 20.4,
+  maxDcVoltageV: 1_000,
+  startupVoltageV: 180,
+  mpptMinV: 160,
+  mpptMaxV: 850,
+  mpptCount: 2,
+  stringsPerMppt: 2,
+  maxInputCurrentPerMpptA: 22,
+  maxShortCircuitCurrentPerMpptA: 34.3,
+  mpptInputs: [
+    { strings: 2, maxInputCurrentA: 22, maxShortCircuitCurrentA: 34.3 },
+    { strings: 2, maxInputCurrentA: 22, maxShortCircuitCurrentA: 34.3 },
+  ],
+  verification: "review_required",
+  revision: 1,
+  source: {
+    kind: "manufacturer_datasheet",
+    url: "https://cms.polycab.com/media/mgwapcun/polycab-solar-catalogue.pdf",
+  },
+};
+
+// India-market 15 kW model: 21 A single-string input on the second MPPT.
+// Source: Solis India S5-GR3P(12-25)K-IN flyer, revision 2.1.
+const solisS5Gr3p15k21a: InverterProfile = {
+  id: "solis-s5-gr3p15k-21a",
+  manufacturer: "Solis",
+  model: "S5-GR3P15K(21A)",
+  ratedAcKw: 15,
+  phase: "three_phase",
+  maxPvPowerKw: 22.5,
+  maxDcVoltageV: 1_100,
+  startupVoltageV: 160,
+  mpptMinV: 160,
+  mpptMaxV: 1_000,
+  mpptCount: 2,
+  stringsPerMppt: 2,
+  maxInputCurrentPerMpptA: 32,
+  maxShortCircuitCurrentPerMpptA: 40,
+  mpptInputs: [
+    { strings: 2, maxInputCurrentA: 32, maxShortCircuitCurrentA: 40, maxInputCurrentPerStringA: 21 },
+    { strings: 1, maxInputCurrentA: 21, maxShortCircuitCurrentA: 26.3, maxInputCurrentPerStringA: 21 },
+  ],
+  maxDcAcRatio: 1.5,
+  verification: "verified",
+  revision: 1,
+  source: {
+    kind: "manufacturer_datasheet",
+    url: "https://www.solisinverters.com/uploads/file/S5-GR3P(12-25)K-IN-Flyer-V2,1.pdf",
+  },
+};
+
+const GOODWE_SDT_G3_INDIA_SOURCE =
+  "https://en.goodwe.com/Public/Uploads/uploadfile/files/20250630/GW_SDT-G3_Datasheet-EN-IN.pdf";
+
+// GoodWe's India-market SDT G3 sheet specifies 22 A per PV string; 12–20 kW
+// models have asymmetric 2/1 string inputs and 32/22 A MPPT current limits.
+const goodweSdtG3Models: InverterProfile[] = [8, 10, 12, 15, 17, 20].map((ratingKw) => {
+  const dualInput = ratingKw >= 12;
+  return {
+    id: `goodwe-gw${ratingKw}k-sdt-30`,
+    manufacturer: "GoodWe",
+    model: `GW${ratingKw}K-SDT-30`,
+    ratedAcKw: ratingKw,
+    phase: "three_phase",
+    maxDcVoltageV: 1_100,
+    startupVoltageV: 160,
+    mpptMinV: 140,
+    mpptMaxV: 1_000,
+    mpptCount: 2,
+    stringsPerMppt: dualInput ? 2 : 1,
+    maxInputCurrentPerMpptA: dualInput ? 32 : 22,
+    maxShortCircuitCurrentPerMpptA: dualInput ? 40 : 27.5,
+    mpptInputs: [
+      {
+        strings: dualInput ? 2 : 1,
+        maxInputCurrentA: dualInput ? 32 : 22,
+        maxShortCircuitCurrentA: dualInput ? 40 : 27.5,
+        maxInputCurrentPerStringA: 22,
+      },
+      {
+        strings: 1,
+        maxInputCurrentA: 22,
+        maxShortCircuitCurrentA: 27.5,
+        maxInputCurrentPerStringA: 22,
+      },
+    ],
+    maxDcAcRatio: 1.5,
+    verification: "verified" as const,
+    revision: 1,
+    source: { kind: "manufacturer_datasheet" as const, url: GOODWE_SDT_G3_INDIA_SOURCE },
+  };
+});
+
+const FRONIUS_VERTO_SOURCE =
+  "https://manuals.fronius.com/html/4204260531/en-US.html";
+
+// The official Fronius operating manual lists 28 A per MPPT and per string.
+// MPPT 1 has two connectors, but their combined current remains capped at 28 A.
+const froniusVertoModels: InverterProfile[] = [
+  { ratingKw: 15, maxPvPowerKw: 22.5, mpptMinV: 210 },
+  { ratingKw: 17.5, maxPvPowerKw: 26.25, mpptMinV: 245 },
+  { ratingKw: 20, maxPvPowerKw: 30, mpptMinV: 275 },
+].map(({ ratingKw, maxPvPowerKw, mpptMinV }) => ({
+  id: `fronius-verto-${ratingKw.toString().replace(".", "-")}`,
+  manufacturer: "Fronius",
+  model: `Verto ${ratingKw.toFixed(1)}`,
+  ratedAcKw: ratingKw,
+  phase: "three_phase",
+  maxPvPowerKw,
+  maxDcVoltageV: 1_000,
+  startupVoltageV: 150,
+  mpptMinV,
+  mpptMaxV: 870,
+  mpptCount: 3,
+  stringsPerMppt: 2,
+  maxInputCurrentPerMpptA: 28,
+  maxShortCircuitCurrentPerMpptA: 50,
+  mpptInputs: [
+    { strings: 2, maxInputCurrentA: 28, maxShortCircuitCurrentA: 50, maxInputCurrentPerStringA: 28 },
+    { strings: 1, maxInputCurrentA: 28, maxShortCircuitCurrentA: 50, maxInputCurrentPerStringA: 28 },
+    { strings: 1, maxInputCurrentA: 28, maxShortCircuitCurrentA: 50, maxInputCurrentPerStringA: 28 },
+  ],
+  maxDcAcRatio: 1.5,
+  verification: "verified",
+  revision: 1,
+  source: { kind: "manufacturer_page", url: FRONIUS_VERTO_SOURCE },
+}));
+
+// Growatt's published MID XH manual specifies the 15 kW electrical table;
+// its current product page independently confirms 16 A maximum per string:
+// https://en.growatt.com/products/mid-11-30ktl3-xh
+const growattMid15Ktl3Xh: InverterProfile = {
+  id: "growatt-mid-15ktl3-xh",
+  manufacturer: "Growatt",
+  model: "MID 15KTL3-XH",
+  ratedAcKw: 15,
+  phase: "three_phase",
+  maxPvPowerKw: 30,
+  maxDcVoltageV: 1_100,
+  startupVoltageV: 200,
+  mpptMinV: 160,
+  mpptMaxV: 1_000,
+  mpptCount: 2,
+  stringsPerMppt: 2,
+  maxInputCurrentPerMpptA: 32,
+  maxShortCircuitCurrentPerMpptA: 40,
+  mpptInputs: [
+    { strings: 2, maxInputCurrentA: 32, maxShortCircuitCurrentA: 40, maxInputCurrentPerStringA: 16 },
+    { strings: 2, maxInputCurrentA: 32, maxShortCircuitCurrentA: 40, maxInputCurrentPerStringA: 16 },
+  ],
+  maxDcAcRatio: 2,
+  verification: "verified",
+  revision: 1,
+  source: {
+    kind: "manufacturer_datasheet",
+    url: "https://nl.growatt.com/upload/file/MID_11-30KTL3-XH_User_Manual_EN_202307.pdf",
+  },
+};
+
+// The sources below document exact 15 kW models and MPPT limits but omit a
+// separate current limit for every physical connector. A review is required
+// before these models can be treated as installation-ready alternatives.
+const further15KwModelsNeedingReview: InverterProfile[] = [
+  {
+    id: "sungrow-sg15rt-p2",
+    manufacturer: "Sungrow",
+    model: "SG15RT-P2",
+    ratedAcKw: 15,
+    phase: "three_phase",
+    maxPvPowerKw: 22.5,
+    maxDcVoltageV: 1_100,
+    startupVoltageV: 180,
+    mpptMinV: 160,
+    mpptMaxV: 1_000,
+    mpptCount: 2,
+    stringsPerMppt: 2,
+    maxInputCurrentPerMpptA: 32,
+    maxShortCircuitCurrentPerMpptA: 40,
+    maxDcAcRatio: 1.5,
+    verification: "review_required",
+    revision: 1,
+    source: { kind: "manufacturer_datasheet", url: "https://info-support.sungrowpower.com/application/pdf/2023/11/24/DS_20231113_SG15_17_20RT-P2_Datasheet_V2_EN.pdf" },
+  },
+  {
+    id: "havells-enviro-gti-15000tng",
+    manufacturer: "Havells",
+    model: "ENVIRO GTi 15000TNG",
+    ratedAcKw: 15,
+    phase: "three_phase",
+    maxPvPowerKw: 19.95,
+    maxDcVoltageV: 1_000,
+    startupVoltageV: 200,
+    mpptMinV: 160,
+    mpptMaxV: 960,
+    mpptCount: 2,
+    stringsPerMppt: 2,
+    maxInputCurrentPerMpptA: 21,
+    maxShortCircuitCurrentPerMpptA: 30,
+    mpptInputs: [
+      { strings: 2, maxInputCurrentA: 21, maxShortCircuitCurrentA: 30 },
+      { strings: 1, maxInputCurrentA: 11, maxShortCircuitCurrentA: 15, maxInputCurrentPerStringA: 11 },
+    ],
+    verification: "review_required",
+    revision: 1,
+    source: { kind: "manufacturer_datasheet", url: "https://havellspowerplus.havells.com/NotificationUpload/131_flashAttachment.pdf" },
+  },
+  {
+    id: "deye-sun-15k-g06p3-eu-bm2",
+    manufacturer: "Deye",
+    model: "SUN-15K-G06P3-EU-BM2",
+    ratedAcKw: 15,
+    phase: "three_phase",
+    maxPvPowerKw: 22.5,
+    maxDcVoltageV: 1_100,
+    startupVoltageV: 140,
+    mpptMinV: 120,
+    mpptMaxV: 1_000,
+    mpptCount: 2,
+    stringsPerMppt: 2,
+    maxInputCurrentPerMpptA: 26,
+    maxShortCircuitCurrentPerMpptA: 39,
+    mpptInputs: [
+      { strings: 1, maxInputCurrentA: 13, maxShortCircuitCurrentA: 19.5, maxInputCurrentPerStringA: 13 },
+      { strings: 2, maxInputCurrentA: 26, maxShortCircuitCurrentA: 39 },
+    ],
+    maxDcAcRatio: 1.5,
+    // This is an EU variant; India-market availability also needs confirmation.
+    verification: "review_required",
+    revision: 1,
+    source: { kind: "manufacturer_datasheet", url: "https://www.deyeinverter.com/deyeinverter/2025/05/21/%E3%80%90b%E3%80%91datasheet_sun-3-15k-g06p3-eu-bm2_20250520_en.pdf" },
+  },
+  {
+    id: "delta-m15a-220",
+    manufacturer: "Delta",
+    model: "M15A_220",
+    ratedAcKw: 15,
+    phase: "three_phase",
+    maxPvPowerKw: 19.7,
+    maxDcVoltageV: 1_000,
+    // Delta states ">250 V". Round upward to the next whole volt for safety.
+    startupVoltageV: 251,
+    mpptMinV: 200,
+    mpptMaxV: 1_000,
+    mpptCount: 2,
+    stringsPerMppt: 2,
+    maxInputCurrentPerMpptA: 25,
+    maxShortCircuitCurrentPerMpptA: 50,
+    verification: "review_required",
+    revision: 1,
+    source: { kind: "manufacturer_datasheet", url: "https://filecenter.deltaww.com/Products/download/05/0501/Products-202409181020308767.pdf" },
+  },
+];
+
 const additionalModuleBrands = [
   "Vikram Solar",
   "RenewSys",
@@ -258,7 +621,7 @@ export const BUILT_IN_EQUIPMENT_LIBRARY: EquipmentLibrary = equipmentLibrarySche
   schemaVersion: 1,
   revision: 1,
   modules: [
-    waaree700,
+    ...waareeBin03Modules,
     ...waareeBin08Modules,
     ...adaniShineModules,
     ...additionalIndicativeModules,
@@ -267,6 +630,15 @@ export const BUILT_IN_EQUIPMENT_LIBRARY: EquipmentLibrary = equipmentLibrarySche
     sungrowMg5rl,
     sungrowSg5RsL,
     sungrowSg110cx,
+    polycabPsit15kSm3,
+    ...polycabSingleStringThreePhaseModels,
+    ...polycabDualMpptModels,
+    polycabPsit17kLegacy,
+    solisS5Gr3p15k21a,
+    ...goodweSdtG3Models,
+    ...froniusVertoModels,
+    growattMid15Ktl3Xh,
+    ...further15KwModelsNeedingReview,
     ...additionalIndicativeInverters,
   ],
   sources: [],
@@ -367,6 +739,10 @@ export function approveEquipmentCandidate(
   } else {
     const index = inverters.findIndex((entry) => entry.id === equipmentId);
     if (index < 0) throw new Error("Inverter profile not found.");
+    const inputLimits = candidate.profile && "mpptInputs" in candidate.profile ? candidate.profile.mpptInputs : undefined;
+    if (inputLimits?.some((input) => input.strings > 1 && input.maxInputCurrentPerStringA == null)) {
+      throw new Error("Confirm each string connector current limit before approving a multi-string inverter.");
+    }
     const profile = inverterProfileSchema.parse({
       ...candidate.profile,
       id: equipmentId,

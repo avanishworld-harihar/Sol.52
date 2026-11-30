@@ -17,17 +17,11 @@ type OfficialSource = {
   equipmentId: string;
   kind: "module" | "inverter";
   url: string;
-  parser: "waaree_product_html" | "official_datasheet_extract" | "official_datasheet_watch";
+  parser: "official_datasheet_extract" | "official_datasheet_watch" | "official_page_watch";
 };
 
 /** Curated manufacturer-owned sources only. Never accept arbitrary URLs here. */
 export const OFFICIAL_EQUIPMENT_SOURCES: OfficialSource[] = [
-  {
-    equipmentId: "waaree-bin-03-700",
-    kind: "module",
-    url: "https://shop.waaree.com/waaree-700wp-topcon-n-type-bifacial-solar-panel-m12-g2g-132-cells-dual-glass-high-efficiency-solar-module-for-rooftop-commercial-use/",
-    parser: "waaree_product_html",
-  },
   {
     equipmentId: "sungrow-mg5rl",
     kind: "inverter",
@@ -52,7 +46,7 @@ function sourcesForLibrary(library: EquipmentLibrary): OfficialSource[] {
       equipmentId: entry.id,
       kind: "module",
       url: entry.source.url,
-      parser: "official_datasheet_extract",
+      parser: entry.source.kind === "manufacturer_page" ? "official_page_watch" : "official_datasheet_extract",
     });
   });
   library.inverters.forEach((entry) => {
@@ -61,7 +55,7 @@ function sourcesForLibrary(library: EquipmentLibrary): OfficialSource[] {
       equipmentId: entry.id,
       kind: "inverter",
       url: entry.source.url,
-      parser: "official_datasheet_extract",
+      parser: entry.source.kind === "manufacturer_page" ? "official_page_watch" : "official_datasheet_extract",
     });
   });
   return [...sources.values()];
@@ -74,57 +68,6 @@ function different(a: unknown, b: unknown): boolean {
 
 function hash(bytes: ArrayBuffer): string {
   return createHash("sha256").update(Buffer.from(bytes)).digest("hex");
-}
-
-function htmlText(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-function numberMatch(text: string, pattern: RegExp): number | null {
-  const match = text.match(pattern);
-  if (!match?.[1]) return null;
-  const value = Number(match[1]);
-  return Number.isFinite(value) ? value : null;
-}
-
-function updateWaareeProductHtml(
-  library: EquipmentLibrary,
-  equipmentId: string,
-  html: string,
-  checkedAt: string,
-  contentHash: string
-): EquipmentLibrary {
-  const text = htmlText(html);
-  const watt = numberMatch(text, /rated power of\s*(\d+(?:\.\d+)?)\s*W/i);
-  const efficiencyPct = numberMatch(text, /efficiency of\s*(\d+(?:\.\d+)?)\s*%/i);
-  const widthCm = numberMatch(text, /Width:\s*(\d+(?:\.\d+)?)\s*\(cm\)/i);
-  const heightCm = numberMatch(text, /Height:\s*(\d+(?:\.\d+)?)\s*\(cm\)/i);
-  return {
-    ...library,
-    modules: library.modules.map((entry) =>
-      entry.id !== equipmentId
-        ? entry
-        : {
-            ...entry,
-            ...(watt ? { watt } : {}),
-            ...(efficiencyPct ? { efficiencyPct } : {}),
-            ...(widthCm ? { widthMm: Math.round(widthCm * 10) } : {}),
-            ...(heightCm ? { heightMm: Math.round(heightCm * 10) } : {}),
-            source: {
-              ...entry.source,
-              checkedAt,
-              contentHash,
-            },
-          }
-    ),
-  };
 }
 
 /**
@@ -170,24 +113,25 @@ export async function syncOfficialEquipmentLibrary(
     return pending;
   }
 
-  for (const source of sourcesForLibrary(library)) {
+  const officialSources = sourcesForLibrary(library);
+  // Fetch a small batch concurrently so one slow manufacturer cannot consume
+  // the entire scheduled run. Each source still receives its own failure state.
+  for (let offset = 0; offset < officialSources.length; offset += 4) {
+    const batch = officialSources.slice(offset, offset + 4);
+    await Promise.allSettled(batch.map((source) => download(source.url)));
+    for (const source of batch) {
     const previous = library.sources.find((entry) => entry.equipmentId === source.equipmentId);
     try {
       const bytes = await download(source.url);
       const contentHash = hash(bytes);
-      const changed = Boolean(previous?.contentHash && previous.contentHash !== contentHash);
+      const changed = Boolean(previous?.contentHash && previous.url === source.url && previous.contentHash !== contentHash);
+      const pendingReview = Boolean(!changed && previous &&
+        (previous.status === "review_required" || previous.candidate) &&
+        previous.contentHash === contentHash && previous.url === source.url);
       let candidate: EquipmentSourceState["candidate"];
       let extractedFields: string[] | undefined;
 
-      if (source.parser === "waaree_product_html") {
-        library = updateWaareeProductHtml(
-          library,
-          source.equipmentId,
-          Buffer.from(bytes).toString("utf8"),
-          checkedAt,
-          contentHash
-        );
-      } else if (changed) {
+      if (changed) {
         if (source.parser === "official_datasheet_extract") {
           const text = await pdfText(source.url, bytes);
           if (source.kind === "module") {
@@ -242,7 +186,7 @@ export async function syncOfficialEquipmentLibrary(
             }
           }
         }
-      } else {
+      } else if (!pendingReview) {
         library = {
           ...library,
           modules: library.modules.map((entry) =>
@@ -263,16 +207,18 @@ export async function syncOfficialEquipmentLibrary(
         url: source.url,
         checkedAt,
         contentHash,
-        status: changed && source.parser !== "waaree_product_html" ? "review_required" : "current",
+        status: pendingReview || changed ? "review_required" : "current",
         message:
-          changed && source.parser !== "waaree_product_html"
+          pendingReview
+            ? previous?.message
+            : changed
             ? candidate
-              ? `Official datasheet changed; ${candidate.changedFields.length} extracted engineering field(s) quarantined for approval.`
-              : "Official datasheet changed; no high-confidence electrical revision was auto-applied."
+              ? `Official source changed; ${candidate.changedFields.length} extracted engineering field(s) quarantined for approval.`
+              : "Official source changed; no high-confidence electrical revision was auto-applied."
             : undefined,
         parserVersion: source.parser === "official_datasheet_extract" ? EQUIPMENT_DATASHEET_PARSER_VERSION : undefined,
-        extractedFields,
-        candidate,
+        extractedFields: pendingReview ? previous?.extractedFields : extractedFields,
+        candidate: pendingReview ? previous?.candidate : candidate,
       });
     } catch (error) {
       states.push({
@@ -282,7 +228,10 @@ export async function syncOfficialEquipmentLibrary(
         contentHash: previous?.contentHash,
         status: "fetch_failed",
         message: error instanceof Error ? error.message.slice(0, 500) : "Fetch failed",
+        candidate: previous?.candidate,
+        extractedFields: previous?.extractedFields,
       });
+    }
     }
   }
 

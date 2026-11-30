@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const EQUIPMENT_ENGINE_VERSION = "1.1.0";
+export const EQUIPMENT_ENGINE_VERSION = "1.2.0";
 
 export const SQ_FT_PER_SQ_M = 10.7639;
 export const DEFAULT_ROOF_CLEARANCE_FACTOR = 1.2;
@@ -24,6 +24,7 @@ export const pvModuleProfileSchema = z.object({
   impA: z.number().positive().max(100),
   vocTempCoeffPctC: z.number().min(-2).max(0),
   pmaxTempCoeffPctC: z.number().min(-2).max(0).optional(),
+  vmpTempCoeffPctC: z.number().min(-2).max(0).optional(),
   maxSystemVoltageV: z.number().positive().max(2_000),
   efficiencyPct: z.number().positive().max(40).optional(),
   widthMm: z.number().int().min(100).max(5_000).optional(),
@@ -49,10 +50,24 @@ export const inverterProfileSchema = z.object({
   stringsPerMppt: z.number().int().min(1).max(20),
   maxInputCurrentPerMpptA: z.number().positive().max(1_000),
   maxShortCircuitCurrentPerMpptA: z.number().positive().max(2_000),
+  mpptInputs: z.array(z.object({
+    strings: z.number().int().min(1).max(20),
+    maxInputCurrentA: z.number().positive().max(1_000),
+    maxShortCircuitCurrentA: z.number().positive().max(2_000),
+    maxInputCurrentPerStringA: z.number().positive().max(1_000).optional(),
+  })).min(1).max(100).optional(),
   maxDcAcRatio: z.number().min(1).max(3).optional(),
   verification: z.enum(["verified", "indicative", "review_required"]),
   revision: z.number().int().min(1).default(1),
   source: sourceMetaSchema,
+}).superRefine((profile, context) => {
+  if (profile.mpptInputs && profile.mpptInputs.length !== profile.mpptCount) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["mpptInputs"],
+      message: "Provide one input-limit entry for each MPPT.",
+    });
+  }
 });
 
 export type PvModuleProfile = z.infer<typeof pvModuleProfileSchema>;
@@ -74,7 +89,9 @@ export type EquipmentEngineeringSnapshot = {
   stringCount: number;
   stringSizes: number[];
   mpptAllocation: number[][];
+  mpptAssignments: { mppt: number; stringSizes: number[] }[];
   moduleVocColdV: number;
+  moduleVmpColdV: number;
   moduleVmpHotV: number;
   maxStringVocColdV: number;
   minStringVmpHotV: number;
@@ -94,17 +111,48 @@ function round(value: number, digits = 2): number {
   return Math.round(value * factor) / factor;
 }
 
-function distribute(total: number, buckets: number): number[] {
-  const safeBuckets = Math.max(1, Math.min(total, buckets));
-  const base = Math.floor(total / safeBuckets);
-  const extra = total % safeBuckets;
-  return Array.from({ length: safeBuckets }, (_, index) => base + (index < extra ? 1 : 0));
+type MpptInput = NonNullable<InverterProfile["mpptInputs"]>[number];
+
+function planScore(plan: number[][]): number {
+  const sizes = plan.flat();
+  if (sizes.length === 0) return 0;
+  return (Math.max(...sizes) - Math.min(...sizes)) * 100 + sizes.length;
 }
 
-function allocateMppts(stringSizes: number[], mpptCount: number): number[][] {
-  const allocation = Array.from({ length: mpptCount }, () => [] as number[]);
-  stringSizes.forEach((size, index) => allocation[index % mpptCount].push(size));
-  return allocation.filter((rows) => rows.length > 0);
+function allocateMppts(
+  moduleCount: number,
+  minModulesPerString: number,
+  maxModulesPerString: number,
+  inputs: MpptInput[],
+  moduleImpA: number,
+  designIscA: number
+): { allocation: number[][]; usableStrings: number[] } {
+  const usableStrings = inputs.map((input) => Math.min(
+    input.strings,
+    Math.floor(input.maxInputCurrentA / moduleImpA),
+    Math.floor(input.maxShortCircuitCurrentA / designIscA),
+    input.maxInputCurrentPerStringA != null && moduleImpA > input.maxInputCurrentPerStringA ? 0 : input.strings
+  ));
+  // Parallel strings on one MPPT must have the same module count. This bounded
+  // search also respects each MPPT's own connector and current limits.
+  let plans = new Map<number, number[][]>([[0, []]]);
+  for (let index = 0; index < inputs.length; index += 1) {
+    const next = new Map<number, number[][]>();
+    for (const [used, plan] of plans) {
+      if (!next.has(used)) next.set(used, [...plan, []]);
+      for (let parallel = 1; parallel <= usableStrings[index]; parallel += 1) {
+        for (let size = maxModulesPerString; size >= minModulesPerString; size -= 1) {
+          const total = used + parallel * size;
+          if (total > moduleCount) continue;
+          const candidate = [...plan, Array(parallel).fill(size)];
+          const previous = next.get(total);
+          if (!previous || planScore(candidate) < planScore(previous)) next.set(total, candidate);
+        }
+      }
+    }
+    plans = next;
+  }
+  return { allocation: plans.get(moduleCount) ?? [], usableStrings };
 }
 
 /**
@@ -144,49 +192,66 @@ export function calculateEquipmentEngineering(input: {
     2
   );
   const vmpCoeff = moduleProfile.pmaxTempCoeffPctC ?? moduleProfile.vocTempCoeffPctC;
+  const vmpTemperatureCoeff = moduleProfile.vmpTempCoeffPctC ?? vmpCoeff;
+  const moduleVmpColdV = round(
+    moduleProfile.vmpV * (1 + (vmpTemperatureCoeff / 100) * (minCellTempC - 25)),
+    2
+  );
   const moduleVmpHotV = round(
-    moduleProfile.vmpV * (1 + (vmpCoeff / 100) * (maxCellTempC - 25)),
+    moduleProfile.vmpV * (1 + (vmpTemperatureCoeff / 100) * (maxCellTempC - 25)),
     2
   );
 
-  const voltageCeiling = Math.min(inverter.maxDcVoltageV * 0.98, inverter.mpptMaxV);
-  const maxModulesPerString = Math.max(1, Math.floor(voltageCeiling / moduleVocColdV));
-  const minModulesPerString = Math.max(1, Math.ceil(inverter.mpptMinV / moduleVmpHotV));
-  const maxStrings = inverter.mpptCount * inverter.stringsPerMppt;
+  const maxModulesByDcVoltage = Math.floor(
+    Math.min(inverter.maxDcVoltageV, moduleProfile.maxSystemVoltageV) * 0.98 / moduleVocColdV
+  );
+  const maxModulesByMpptVoltage = Math.floor(inverter.mpptMaxV / moduleVmpColdV);
+  const maxModulesPerString = Math.max(0, Math.min(maxModulesByDcVoltage, maxModulesByMpptVoltage));
+  const minModulesPerString = Math.max(1, Math.ceil(
+    Math.max(inverter.mpptMinV, inverter.startupVoltageV) / moduleVmpHotV
+  ));
+  const mpptInputs: MpptInput[] = inverter.mpptInputs
+    ? inverter.mpptInputs
+    : Array.from({ length: inverter.mpptCount }, () => ({
+        strings: inverter.stringsPerMppt,
+        maxInputCurrentA: inverter.maxInputCurrentPerMpptA,
+        maxShortCircuitCurrentA: inverter.maxShortCircuitCurrentPerMpptA,
+      }));
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  let stringSizes: number[] = [];
-  const minimumStringCount = Math.max(1, Math.ceil(moduleCount / maxModulesPerString));
-  for (let count = minimumStringCount; count <= Math.min(moduleCount, maxStrings); count += 1) {
-    const candidate = distribute(moduleCount, count);
-    if (candidate.every((size) => size >= minModulesPerString && size <= maxModulesPerString)) {
-      stringSizes = candidate;
-      break;
-    }
-  }
+  const designIscA = moduleProfile.iscA * 1.25;
+  const { allocation: fullAllocation, usableStrings } = minModulesPerString <= maxModulesPerString
+    ? allocateMppts(moduleCount, minModulesPerString, maxModulesPerString, mpptInputs, moduleProfile.impA, designIscA)
+    : { allocation: [] as number[][], usableStrings: [] as number[] };
+  const mpptAllocation = fullAllocation.filter((rows) => rows.length > 0);
+  const mpptAssignments = fullAllocation.flatMap((rows, index) =>
+    rows.length > 0 ? [{ mppt: index + 1, stringSizes: rows }] : []
+  );
+  const stringSizes = mpptAllocation.flat();
 
   if (minModulesPerString > maxModulesPerString) {
-    errors.push("Selected module voltage is incompatible with the inverter MPPT window.");
+    errors.push(`Module voltage needs at least ${minModulesPerString} modules/string for inverter start and MPPT operation, but cold-voltage limits allow at most ${maxModulesPerString}. Select a compatible module or inverter.`);
   } else if (stringSizes.length === 0) {
-    errors.push("Module quantity cannot be distributed within the available MPPT/string inputs.");
+    const maxUsableModules = maxModulesPerString * usableStrings.reduce((sum, count) => sum + count, 0);
+    const currentBlock = mpptInputs.flatMap((input, index) => {
+      const reasons = [] as string[];
+      if (moduleProfile.impA > input.maxInputCurrentA) reasons.push(`Imp ${moduleProfile.impA} A > ${input.maxInputCurrentA} A input-current limit`);
+      if (input.maxInputCurrentPerStringA != null && moduleProfile.impA > input.maxInputCurrentPerStringA) reasons.push(`Imp ${moduleProfile.impA} A > ${input.maxInputCurrentPerStringA} A string-connector limit`);
+      if (designIscA > input.maxShortCircuitCurrentA) reasons.push(`design Isc ${round(designIscA)} A > ${input.maxShortCircuitCurrentA} A short-circuit limit`);
+      return reasons.length ? [`MPPT ${index + 1}: ${reasons.join(", ")}`] : [];
+    });
+    errors.push(
+      `${moduleCount} modules cannot form valid strings. At ${minCellTempC}°C, this model permits ${minModulesPerString}–${maxModulesPerString} modules/string; usable MPPT inputs can carry at most ${maxUsableModules} modules (${usableStrings.reduce((sum, count) => sum + count, 0)} strings).${currentBlock.length ? ` ${currentBlock.join("; ")}.` : ""} Select an inverter with compatible MPPT current, voltage and string inputs, or revise the array capacity.`
+    );
   }
 
-  const mpptAllocation = stringSizes.length
-    ? allocateMppts(stringSizes, inverter.mpptCount)
-    : [];
   const maxParallelStringsPerMppt = Math.max(0, ...mpptAllocation.map((rows) => rows.length));
   const maxInputCurrentPerMpptA = round(maxParallelStringsPerMppt * moduleProfile.impA, 2);
   const maxShortCircuitCurrentPerMpptA = round(
     maxParallelStringsPerMppt * moduleProfile.iscA * 1.25,
     2
   );
-  if (maxInputCurrentPerMpptA > inverter.maxInputCurrentPerMpptA) {
-    errors.push("Parallel-string operating current exceeds the inverter MPPT input-current limit.");
-  }
-  if (maxShortCircuitCurrentPerMpptA > inverter.maxShortCircuitCurrentPerMpptA) {
-    errors.push("Design short-circuit current exceeds the inverter MPPT short-circuit limit.");
-  }
   if (inverter.maxPvPowerKw != null && actualDcKw > inverter.maxPvPowerKw) {
     errors.push("Actual DC array capacity exceeds the inverter maximum PV input power.");
   }
@@ -209,9 +274,18 @@ export function calculateEquipmentEngineering(input: {
 
   if (moduleProfile.verification !== "verified") {
     warnings.push("Module electrical values are an indicative design envelope; select a verified model datasheet.");
+  } else if (moduleProfile.vmpTempCoeffPctC == null) {
+    warnings.push("Hot/cold Vmp uses the module power temperature coefficient as an estimate; confirm the exact voltage curve before installation.");
   }
   if (inverter.verification !== "verified") {
     warnings.push("Inverter limits are indicative; select a verified exact inverter model.");
+  }
+  const connectorLimitUnverified = mpptAssignments.some(({ mppt }) => {
+    const input = mpptInputs[mppt - 1];
+    return input.strings > 1 && input.maxInputCurrentPerStringA == null;
+  });
+  if (connectorLimitUnverified) {
+    warnings.push("The datasheet does not state the current limit of each physical string connector on a selected MPPT; obtain manufacturer confirmation before installation.");
   }
   if (dcAcRatio < 1 || dcAcRatio > 1.5) {
     warnings.push(`DC/AC ratio ${dcAcRatio.toFixed(2)} needs engineering review.`);
@@ -220,7 +294,7 @@ export function calculateEquipmentEngineering(input: {
   const status: EquipmentEngineeringSnapshot["status"] =
     errors.length > 0
       ? "invalid"
-      : moduleProfile.verification === "verified" && inverter.verification === "verified"
+      : moduleProfile.verification === "verified" && inverter.verification === "verified" && !connectorLimitUnverified
         ? "verified"
         : "indicative";
 
@@ -240,7 +314,9 @@ export function calculateEquipmentEngineering(input: {
     stringCount: stringSizes.length,
     stringSizes,
     mpptAllocation,
+    mpptAssignments,
     moduleVocColdV,
+    moduleVmpColdV,
     moduleVmpHotV,
     maxStringVocColdV,
     minStringVmpHotV,

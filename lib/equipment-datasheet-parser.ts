@@ -1,4 +1,3 @@
-import { PDFParse } from "pdf-parse";
 import type { InverterProfile, PvModuleProfile } from "@/lib/equipment-engineering";
 
 export const EQUIPMENT_DATASHEET_PARSER_VERSION = "1.1.0";
@@ -131,6 +130,9 @@ export function parseInverterDatasheetText(
 }
 
 export async function extractPdfText(bytes: ArrayBuffer): Promise<string> {
+  // Load pdf.js only when a changed source needs parsing. Its native canvas
+  // dependency must be present in the sync route's server trace on Vercel.
+  const { PDFParse } = await import("pdf-parse");
   const parser = new PDFParse({ data: new Uint8Array(bytes) });
   try {
     return (await parser.getText()).text;

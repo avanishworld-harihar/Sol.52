@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   }
   try {
     const payload = requestSchema.parse(await req.json());
-    const current = await getEquipmentLibrary();
+    const current = await getEquipmentLibrary({ requirePersistence: true });
     const next = approveEquipmentCandidate(current, payload.equipmentId);
     const persisted = await saveEquipmentLibrary(next);
     if (!persisted) {
