@@ -110,7 +110,8 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const showSurveyWorkflowSection = isLeadSurveyCompleteForProposal(surveyStatus);
   const billAuditBacked = isProposalBillAuditBacked(mergedInput);
 
-  if (presetId === ATELIER_PROPOSAL_PRESET_ID || presetId === GOLDEN_PROPOSAL_PRESET_ID) {
+  if (presetId === ATELIER_PROPOSAL_PRESET_ID || presetId === GOLDEN_PROPOSAL_PRESET_ID ||
+      presetId === "residential_voltaic") {
     const snapshot = mergedInput.equipmentEngineeringSnapshot;
     if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, getProposalEquipmentBasis(mergedInput, liveSummary))) {
       mergedInput = {

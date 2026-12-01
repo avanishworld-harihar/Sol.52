@@ -170,7 +170,8 @@ export async function updateProposalDeckFromBody(
 
   let pptInput = await buildPptInputFromBody(payload, proposal.ppt_input);
   const presetId = payload.presetId ?? proposal.preset_id;
-  const refreshEquipment = presetId === ATELIER_PROPOSAL_PRESET_ID || presetId === GOLDEN_PROPOSAL_PRESET_ID;
+  const refreshEquipment = presetId === ATELIER_PROPOSAL_PRESET_ID ||
+    presetId === GOLDEN_PROPOSAL_PRESET_ID || presetId === "residential_voltaic";
   if (refreshEquipment) {
     const summary = summarizeProposalDeck(pptInput);
     const basis = getProposalEquipmentBasis(pptInput, summary);
@@ -219,7 +220,8 @@ export async function updateProposalDeckFromBody(
   const ok = await persistMergedProposalDeck(proposalId, mergedPpt, {
     leadId,
     presetId: refreshEquipment || proposal.preset_id === ATELIER_PROPOSAL_PRESET_ID ||
-      proposal.preset_id === GOLDEN_PROPOSAL_PRESET_ID ? payload.presetId : undefined,
+      proposal.preset_id === GOLDEN_PROPOSAL_PRESET_ID ||
+      proposal.preset_id === "residential_voltaic" ? payload.presetId : undefined,
   });
   if (!ok) return { ok: false, error: "persist_failed" };
 

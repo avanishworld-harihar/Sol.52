@@ -14,6 +14,8 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ProposalData } from "@/lib/proposal-data";
 import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposal-ppt";
+import { isProposalBillAuditBacked } from "@/lib/proposal-bill-audit-eligibility";
+import { billDisplayRows, billDisplayTotals, billOtherCharges } from "@/lib/proposal-data/bill-display";
 import { formatInr, formatInrCompact } from "@/components/proposals/_shared/formatters";
 import {
   buildResidentialProposalPdf,
@@ -29,9 +31,9 @@ import {
   resolveVoltaicEquipmentMakes,
   voltaicBalanceBom,
   voltaicMajorBom,
+  voltaicMonthlyGenerationUnits,
   VOLTAIC_MAX_CELL_TEMP_C,
   VOLTAIC_MIN_CELL_TEMP_C,
-  VOLTAIC_VOC_TEMP_COEFF,
 } from "./voltaic-live";
 import { VoltaicGeometryDiagram, VoltaicStackDiagram } from "./voltaic-stack-diagram";
 import { VoltaicSld } from "./voltaic-sld";
@@ -49,10 +51,6 @@ import styles from "./voltaic.module.css";
 
 const LANG_KEY = "sol52-voltaic-lang";
 
-/** Monthly share of annual yield for central India. */
-const MONTH_FACTORS = [
-  0.082, 0.085, 0.094, 0.095, 0.096, 0.075, 0.062, 0.061, 0.076, 0.088, 0.086, 0.1,
-];
 const MONTH_KEYS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_KEYS_HI = ["जन", "फर", "मार्च", "अप्रै", "मई", "जून", "जुल", "अग", "सित", "अक्तू", "नव", "दिस"];
 const VOLTAIC_PAYMENT_PCTS = [40, 30, 15, 15] as const;
@@ -129,7 +127,15 @@ export function VoltaicRenderer({
 
   const systemKw = data.meta.systemKw;
   const annualUnits = data.closing.annualUnits || eng.metrics.annualGenUnits;
-  const showBill = data.bill.hasData && data.bill.months.length > 0;
+  const billRows = billDisplayRows(data.bill.months, pptInput);
+  const billTotals = billDisplayTotals(billRows);
+  const billCharges = billRows.reduce((totals, row) => ({
+    energy: totals.energy + row.energyInr,
+    fixed: totals.fixed + row.fixedInr,
+    other: totals.other + billOtherCharges(row),
+  }), { energy: 0, fixed: 0, other: 0 });
+  const maxBillUnits = Math.max(1, ...billRows.map((row) => row.units));
+  const showBill = (pptInput ? isProposalBillAuditBacked(pptInput) : data.bill.hasData) && billRows.length > 0;
 
   const projections = useMemo(() => {
     const escalation = 0.06;
@@ -177,12 +183,6 @@ export function VoltaicRenderer({
     });
   }, [data.meta.generatedAt, isHi]);
 
-  const acCurrentA = useMemo(() => {
-    const volts = eng.threePhase ? 415 : 230;
-    const factor = eng.threePhase ? 1.732 : 1;
-    return Math.round(((systemKw * 1000) / (volts * factor * 0.98)) * 10) / 10;
-  }, [systemKw, eng.threePhase]);
-
   const makes = useMemo(
     () => resolveVoltaicEquipmentMakes(data, pptInput),
     [data, pptInput]
@@ -193,12 +193,17 @@ export function VoltaicRenderer({
       voltaicMajorBom(data, eng.design, {
         panelCount: eng.metrics.panelCount,
         panelWatt: eng.metrics.panelWatt,
-        systemKw,
+        acKw: eng.acKw,
+        acVolts: eng.acVolts,
         threePhase: eng.threePhase,
         isHi,
         makes,
+        equipment: eng.equipment,
+        exactModelsSelected: eng.exactModelsSelected,
+        moduleWarranty: pptInput?.bomOverrides?.find((row) => row.slot === 1)?.warranty,
+        inverterWarranty: pptInput?.bomOverrides?.find((row) => row.slot === 2)?.warranty,
       }),
-    [data, eng, systemKw, isHi, makes]
+    [data, eng, isHi, makes, pptInput]
   );
 
   const bosBom = useMemo(
@@ -233,7 +238,7 @@ export function VoltaicRenderer({
 
   const months = useMemo(() => {
     const names = isHi ? MONTH_KEYS_HI : MONTH_KEYS_EN;
-    const values = MONTH_FACTORS.map((f) => Math.round(annualUnits * f));
+    const values = voltaicMonthlyGenerationUnits(annualUnits);
     const max = Math.max(...values, 1);
     return values.map((units, i) => ({
       label: names[i],
@@ -255,17 +260,22 @@ export function VoltaicRenderer({
 
   const paymentRows = useMemo(() => {
     const source = data.execution.payments.slice(0, VOLTAIC_PAYMENT_PCTS.length);
-    const paymentBase = source.reduce((sum, row) => sum + row.amountInr, 0);
+    const paymentBase = Math.round(data.economics.grossInr || source.reduce((sum, row) => sum + row.amountInr, 0));
+    let paid = 0;
 
     return source.map((row, index) => {
       const pct = VOLTAIC_PAYMENT_PCTS[index];
+      const amountInr = index === VOLTAIC_PAYMENT_PCTS.length - 1
+        ? paymentBase - paid
+        : Math.round(paymentBase * pct / 100);
+      paid += amountInr;
       return {
         ...row,
         pctLabel: `${pct}%`,
-        amountInr: Math.round((paymentBase * pct) / 100),
+        amountInr,
       };
     });
-  }, [data.execution.payments]);
+  }, [data.execution.payments, data.economics.grossInr]);
 
   const totalSheets = showBill ? 15 : 14;
   let sheetNo = 0;
@@ -279,7 +289,7 @@ export function VoltaicRenderer({
     index: next(),
     total,
     client,
-    project: `${systemKw} kW · ${location}`,
+    project: `${eng.equipment.actualDcKw} kWp DC · ${eng.acKw} kW AC · ${location}`,
     date: dateLabel,
     scale: sheetLabels.nts,
     drawn: brand || "—",
@@ -333,6 +343,12 @@ export function VoltaicRenderer({
   if (!data) return <div className={styles.loading}>{c.print.loading}</div>;
 
   const d = eng.design;
+  const electricalReady = eng.exactModelsSelected && d.status !== "invalid" && d.stringCount > 0;
+  const pending = isHi ? "पुष्टि बाकी" : "Pending confirmation";
+  const equipmentBasis = eng.exactModelsSelected &&
+      eng.equipment.module.verification === "verified" && eng.equipment.inverter.verification === "verified"
+    ? (isHi ? "चुने हुए उपकरण के कैटलॉग मान" : "Selected equipment catalog values")
+    : (isHi ? "प्रारंभिक मान · मॉडल की पुष्टि बाकी" : "Indicative values · final model confirmation pending");
 
   return (
     <div
@@ -427,8 +443,8 @@ export function VoltaicRenderer({
 
             <div className={styles.coverStats}>
               <div className={styles.coverStat}>
-                <span className={styles.coverStatVal}>{systemKw}</span>
-                <span className={styles.coverStatUnit}>kW</span>
+                <span className={styles.coverStatVal}>{eng.equipment.actualDcKw}</span>
+                <span className={styles.coverStatUnit}>kWp DC</span>
                 <span className={styles.coverStatLabel}>{c.cover.capacity}</span>
               </div>
               <div className={styles.coverStat}>
@@ -514,12 +530,12 @@ export function VoltaicRenderer({
           <VoltaicSheet {...frame("A-100", c.bill.sheet)}>
             <VoltaicHead title={c.bill.title} lead={c.bill.lead} />
             <div className={styles.billChart}>
-              {data.bill.months.map((m) => (
+              {billRows.map((m) => (
                 <div key={m.label} className={styles.billCol}>
                   <span className={styles.billColVal}>{m.units}</span>
                   <div
                     className={`${styles.billBar}${m.isSummerPeak ? ` ${styles.billBarPeak}` : ""}`}
-                    style={{ height: `${m.barHeightPct}%` }}
+                    style={{ height: `${Math.round(100 * m.units / maxBillUnits)}%` }}
                   />
                   <span className={styles.billColLabel}>{m.label}</span>
                 </div>
@@ -537,26 +553,29 @@ export function VoltaicRenderer({
                 </tr>
               </thead>
               <tbody>
-                {data.bill.months.map((m) => (
+                {billRows.map((m) => (
                   <tr key={m.label} className={m.isSummerPeak ? styles.rowPeak : undefined}>
                     <td>{m.label}</td>
                     <td className={styles.num}>{m.units}</td>
                     <td className={styles.num}>{formatInr(m.energyInr)}</td>
                     <td className={styles.num}>{formatInr(m.fixedInr)}</td>
-                    <td className={styles.num}>{formatInr(m.dutyInr)}</td>
-                    <td className={styles.num}>{formatInr(m.netInr)}</td>
+                    <td className={styles.num}>{formatInr(billOtherCharges(m))}</td>
+                    <td className={styles.num}>{formatInr(m.netInr)}{!m.recordedTotal && " *"}</td>
                   </tr>
                 ))}
                 <tr className={styles.rowTotal}>
                   <td>{c.bill.yearTotal}</td>
-                  <td className={styles.num}>{data.bill.totals.units}</td>
-                  <td className={styles.num}>{formatInr(data.bill.totals.energyInr)}</td>
-                  <td className={styles.num}>{formatInr(data.bill.totals.fixedInr)}</td>
-                  <td className={styles.num}>{formatInr(data.bill.totals.dutyInr)}</td>
-                  <td className={styles.num}>{formatInr(data.bill.totals.netInr)}</td>
+                  <td className={styles.num}>{billTotals.units}</td>
+                  <td className={styles.num}>{formatInr(billCharges.energy)}</td>
+                  <td className={styles.num}>{formatInr(billCharges.fixed)}</td>
+                  <td className={styles.num}>{formatInr(billCharges.other)}</td>
+                  <td className={styles.num}>{formatInr(billTotals.netInr)}</td>
                 </tr>
               </tbody>
             </table>
+            <p className={styles.pageNote}>{isHi
+              ? "* अनुमानित बिल राशि। अन्य शुल्क में ड्यूटी, FPPAS और शेष समायोजन शामिल हैं।"
+              : "* Estimated bill amount. Other charges include duty, FPPAS and remaining adjustments."}</p>
           </VoltaicSheet>
         ) : null}
 
@@ -716,7 +735,8 @@ export function VoltaicRenderer({
             <VoltaicStackDiagram labels={c.array.stack} />
           </div>
 
-          <VoltaicCaption label={c.array.geometry} />
+          {eng.roofSpace && <>
+          <VoltaicCaption label={c.array.geometry} right={c.sheet.nts} />
           <div className={styles.drawing}>
             <VoltaicGeometryDiagram
               labels={c.array.geom}
@@ -727,24 +747,32 @@ export function VoltaicRenderer({
               upliftN={eng.structural.upliftPerModuleN}
             />
           </div>
+          </>}
 
           <div className={styles.specGrid}>
-            <Spec label={c.array.specs.lat} value={`${eng.metrics.siteLat.toFixed(1)}° N`} />
+            <Spec label={isHi ? "आवश्यक छत क्षेत्र (अनुमान)" : "Required roof area (planning)"}
+              value={eng.roofSpace ? `≈ ${Math.round(eng.roofSpace.planningAreaSqFt).toLocaleString("en-IN")} sq ft` : pending} />
+            <Spec label={c.array.specs.area} value={eng.roofSpace ? `${eng.roofSpace.arrayAreaSqFt.toFixed(1)} sq ft` : pending} />
             <Spec label={c.array.specs.tilt} value={`${eng.structural.tiltDeg}°`} />
             <Spec label={c.array.specs.azimuth} value={eng.structural.azimuthLabel} />
-            <Spec label={c.array.specs.area} value={`${eng.structural.arrayAreaM2} m²`} />
             <Spec label={c.array.specs.wind} value={`${eng.structural.windSpeedKmph} km/h`} />
             <Spec
               label={c.array.specs.pressure}
               value={`${eng.structural.designWindPressurePa} Pa`}
             />
-            <Spec label={c.array.specs.pitch} value={`${eng.structural.rowPitchM.toFixed(2)} m`} />
+            <Spec label={c.array.specs.pitch} value={eng.roofSpace ? `${eng.structural.rowPitchM.toFixed(2)} m` : pending} />
             <Spec label={c.array.specs.anchor} value={eng.structural.ballastOrAnchorNote} />
           </div>
 
           <div className={styles.insight}>
-            <span className={styles.blockLabel}>{c.array.whyTitle}</span>
-            <p>{eng.metrics.tiltRationale}</p>
+            <span className={styles.blockLabel}>{isHi ? "प्लानिंग का आधार" : "Planning basis"}</span>
+            <p>{eng.roofSpace
+              ? (isHi
+                ? `पैनल क्षेत्र के ऊपर ${eng.roofSpace.allowancePct}% प्लानिंग भत्ता।`
+                : `Panel surface plus ${eng.roofSpace.allowancePct}% planning allowance.`)
+              : (isHi ? "सत्यापित पैनल माप मिलने पर क्षेत्र तय होगा।" : "Roof area requires a selected module with verified dimensions.")}
+              {" "}{isHi ? "दिशा, झुकाव, हवा, दूरी और एंकरिंग की पुष्टि साइट सर्वे और स्ट्रक्चरल जाँच में होगी।"
+                : "Confirm direction, tilt, wind loads, clearances and anchoring with the site survey and structural review."}</p>
           </div>
         </VoltaicSheet>
 
@@ -752,14 +780,17 @@ export function VoltaicRenderer({
         <VoltaicSheet {...frame("E-102", c.elec.sheet)} tone="cyan">
           <VoltaicHead title={c.elec.title} lead={c.elec.lead} />
 
-          <VoltaicCaption label={c.elec.sld.title} right={c.sheet.nts} />
+          {electricalReady ? <>
+          <VoltaicCaption label={c.elec.sld.title} right={d.status === "verified"
+            ? c.sheet.nts
+            : (isHi ? "प्रारंभिक आवंटन" : "Indicative assignment")} />
           <div className={styles.drawing}>
             <VoltaicSld
               labels={c.elec.sld}
               design={d}
-              systemKw={systemKw}
-              threePhase={eng.threePhase}
-              acCurrentA={acCurrentA}
+              acKw={eng.acKw}
+              acVolts={eng.acVolts}
+              acCurrentA={eng.acCurrentA}
             />
           </div>
 
@@ -783,7 +814,7 @@ export function VoltaicRenderer({
                   </tr>
                   <tr>
                     <td>{c.elec.params.tempCoeff}</td>
-                    <td className={styles.num}>{VOLTAIC_VOC_TEMP_COEFF} %/°C</td>
+                    <td className={styles.num}>{d.moduleVocTempCoeff} %/°C</td>
                   </tr>
                   <tr>
                     <td>{c.elec.params.vocCold(VOLTAIC_MIN_CELL_TEMP_C)}</td>
@@ -798,8 +829,12 @@ export function VoltaicRenderer({
                     <td className={styles.num}>{d.inverterMaxDcV} V</td>
                   </tr>
                   <tr className={styles.rowHighlight}>
-                    <td>{c.elec.params.perString}</td>
-                    <td className={`${styles.num} ${styles.strong}`}>{d.modulesPerString}</td>
+                    <td>{isHi ? "MPPT आवंटन" : "MPPT assignment"}</td>
+                    <td className={`${styles.num} ${styles.strong}`}>
+                      {eng.equipment.mpptAssignments.map(({ mppt, stringSizes }) => (
+                        <div key={mppt}>MPPT {mppt} · {stringSizes.join(" + ")} {isHi ? "मॉड्यूल" : "modules"}</div>
+                      ))}
+                    </td>
                   </tr>
                   <tr className={styles.rowHighlight}>
                     <td>{c.elec.params.strings}</td>
@@ -811,7 +846,7 @@ export function VoltaicRenderer({
                   </tr>
                   <tr>
                     <td>{c.elec.params.headroom}</td>
-                    <td className={styles.num}>{d.headroomPct}%</td>
+                    <td className={styles.num}>{d.headroomPct != null ? `${d.headroomPct}%` : "—"}</td>
                   </tr>
                 </tbody>
               </table>
@@ -843,9 +878,23 @@ export function VoltaicRenderer({
                   ))}
                 </tbody>
               </table>
-              <p className={styles.pageNote}>{c.elec.testNote}</p>
+              <p className={styles.pageNote}>{c.elec.testNote} {equipmentBasis}
+                {eng.equipment.module.vmpTempCoeffPctC == null && (isHi
+                  ? " गर्म Vmp में अनुमानित तापमान गुणांक है।"
+                  : " Hot Vmp uses an estimated temperature coefficient.")}</p>
             </div>
           </div>
+          </> : <div className={styles.insight}>
+            <span className={styles.blockLabel}>{d.status === "invalid"
+              ? (isHi ? "उपकरण संयोजन की समीक्षा ज़रूरी" : "Equipment compatibility review required")
+              : (isHi ? "स्ट्रिंग डिज़ाइन की पुष्टि बाकी" : "String design pending")}</span>
+            <p>{d.status === "invalid"
+              ? (isHi ? "स्थापना ड्रॉइंग जारी करने से पहले मॉड्यूल और इन्वर्टर के संयोजन की समीक्षा करें।"
+                : "Review the module and inverter pairing before releasing an electrical drawing.")
+              : (isHi ? "पैनल और इन्वर्टर के सटीक मॉडल चुनें।"
+                : "Confirm the exact module and inverter models to publish a string allocation and cable schedule.")}</p>
+            {d.status === "invalid" && eng.equipment.errors[0] && <p>{eng.equipment.errors[0]}</p>}
+          </div>}
         </VoltaicSheet>
 
         {/* ══ M-300 · BOM · MAJOR PLANT ═════════════════════════════ */}
@@ -884,19 +933,15 @@ export function VoltaicRenderer({
                   </tr>
                   <tr>
                     <td>{c.bom.ds.tempCoeff}</td>
-                    <td className={styles.num}>{VOLTAIC_VOC_TEMP_COEFF} %/°C</td>
+                    <td className={styles.num}>{d.moduleVocTempCoeff} %/°C</td>
                   </tr>
                   <tr>
                     <td>{c.bom.ds.eff}</td>
-                    <td className={styles.num}>≈ {d.moduleEfficiencyPct}%</td>
-                  </tr>
-                  <tr>
-                    <td>{c.bom.ds.degradation}</td>
-                    <td className={styles.num}>≤ 0.55 %/yr</td>
+                    <td className={styles.num}>{d.moduleEfficiencyPct != null ? `${d.moduleEfficiencyPct}%` : "—"}</td>
                   </tr>
                   <tr>
                     <td>{c.bom.ds.cells}</td>
-                    <td className={styles.num}>{d.moduleCells}</td>
+                    <td className={styles.num}>{d.moduleCells ?? "—"}</td>
                   </tr>
                 </tbody>
               </table>
@@ -911,43 +956,27 @@ export function VoltaicRenderer({
                   <tr>
                     <td>{c.bom.ds.acOut}</td>
                     <td className={styles.num}>
-                      {systemKw} kW · {eng.threePhase ? "415 V 3Φ" : "230 V 1Φ"}
+                      {eng.acKw} kW · {eng.acVolts} V {eng.threePhase ? "3Φ" : "1Φ"}
                     </td>
                   </tr>
                   <tr>
                     <td>{c.bom.ds.mppt}</td>
-                    <td className={styles.num}>≥ {d.mpptCount} · {isHi ? "अंतिम OEM अनुसार" : "per final OEM"}</td>
+                    <td className={styles.num}>{d.mpptCount}</td>
                   </tr>
                   <tr>
                     <td>{c.bom.ds.mpptRange}</td>
                     <td className={styles.num}>
-                      {Math.round(d.vmpHotV * d.minModulesPerString)}–{d.stringVocColdV} V
+                      {d.inverterMpptMinV}–{d.inverterMpptMaxV} V
                     </td>
                   </tr>
                   <tr>
                     <td>{c.bom.ds.maxDc}</td>
                     <td className={styles.num}>{d.inverterMaxDcV} V</td>
                   </tr>
-                  <tr>
-                    <td>{c.bom.ds.peakEff}</td>
-                    <td className={styles.num}>≥ 97.5%</td>
-                  </tr>
-                  <tr>
-                    <td>{c.bom.ds.protection}</td>
-                    <td className={styles.num}>IP65</td>
-                  </tr>
-                  <tr>
-                    <td>{c.bom.ds.islanding}</td>
-                    <td className={styles.num}>IEC 62109</td>
-                  </tr>
-                  <tr>
-                    <td>{c.bom.ds.monitoring}</td>
-                    <td className={styles.num}>{isHi ? "Wi-Fi / पोर्टल · OEM अनुसार" : "Wi-Fi / portal · as per OEM"}</td>
-                  </tr>
                 </tbody>
               </table>
             </div>
-            <p className={styles.pageNote}>{c.bom.dsNote}</p>
+            <p className={styles.pageNote}>{equipmentBasis} · {c.bom.dsNote}</p>
           </div>
         </VoltaicSheet>
 
@@ -1059,7 +1088,7 @@ export function VoltaicRenderer({
               </span>
             </div>
             <div className={styles.kpi}>
-              <span className={styles.kpiVal}>{eng.metrics.loadCoveragePct}%</span>
+              <span className={styles.kpiVal}>{summary?.annualUse && summary.annualUse > 0 ? `${eng.metrics.loadCoveragePct}%` : "—"}</span>
               <span className={styles.kpiLabel}>{c.gen.basis.coverage}</span>
             </div>
           </div>
@@ -1074,10 +1103,10 @@ export function VoltaicRenderer({
                 label={c.gen.basis.yield}
                 value={`${eng.metrics.specificYieldKwhPerKwp} kWh/kWp`}
               />
-              <Spec label={c.gen.basis.degradation} value="≤ 0.55 %/yr" />
+              <Spec label={c.gen.basis.degradation} value={isHi ? "0.55%/वर्ष · मॉडलिंग मान" : "0.55%/yr · modelling assumption"} />
               <Spec
                 label={c.gen.basis.coverage}
-                value={showBill ? `${eng.metrics.loadCoveragePct}%` : (isHi ? "बिल डेटा आवश्यक" : "Bill data required")}
+                value={summary?.annualUse && summary.annualUse > 0 ? `${eng.metrics.loadCoveragePct}%` : "—"}
               />
             </div>
           </div>

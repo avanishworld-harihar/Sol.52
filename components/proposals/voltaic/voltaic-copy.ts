@@ -45,10 +45,10 @@ export function getVoltaicCopy(lang: VoltaicLang) {
       docType: hi ? "सोलर पीवी — इंजीनियरिंग डोज़ियर" : "Solar PV — engineering dossier",
       preparedFor: hi ? "के लिए तैयार" : "Prepared for",
       title1: hi ? "आपकी छत," : "Your roof,",
-      title2: hi ? "पूरी तरह इंजीनियर्ड।" : "fully engineered.",
+      title2: hi ? "सोलर के लिए तैयार योजना।" : "planned for solar.",
       lead: hi
-        ? "यह कोई सामान्य कोटेशन नहीं है। इसमें वही ड्रॉइंग, गणनाएँ और मटीरियल सूची है जो हम इंस्टॉलेशन में इस्तेमाल करते हैं — ताकि आप ठीक-ठीक जान सकें कि आपकी छत पर क्या लग रहा है।"
-        : "This is not a one-page quote. It carries the same drawings, calculations and material list our installation team works from — so you know exactly what goes on your roof.",
+        ? "प्रस्तावित सिस्टम, उपकरण और प्रारंभिक ड्रॉइंग देखें। अंतिम डिज़ाइन साइट सर्वे और स्वीकृत उपकरण सूची के बाद तय होगा।"
+        : "Review the proposed system, equipment and planning drawings. The final design follows the site survey and approved equipment schedule.",
       contents: hi ? "इस डोज़ियर में" : "Inside this dossier",
       capacity: hi ? "संयंत्र क्षमता" : "Plant capacity",
       modules: hi ? "मॉड्यूल" : "Modules",
@@ -69,38 +69,38 @@ export function getVoltaicCopy(lang: VoltaicLang) {
 
     why: {
       sheet: hi ? "सोलर का तर्क" : "The case for solar",
-      title: hi ? "बिजली खरीदना बंद, बनाना शुरू।" : "Stop renting power. Start owning it.",
+      title: hi ? "अपनी छत पर बिजली बनाएँ।" : "Make electricity on your roof.",
       lead: hi
-        ? "ग्रिड की दर हर साल बढ़ती है। आपकी छत पर लगा सोलर उस दर को अगले 25 साल के लिए लगभग स्थिर कर देता है।"
-        : "Grid tariffs rise every year. A system on your roof fixes your cost of electricity for the next 25 years.",
+        ? "रूफटॉप सोलर ग्रिड से खरीदी जाने वाली बिजली कम कर सकता है। बचत उपयोग, उत्पादन और लागू टैरिफ पर निर्भर है।"
+        : "Rooftop solar can reduce grid purchases. Savings depend on consumption, generation and the applicable tariff.",
       cards: [
         {
           k: "01",
-          t: hi ? "बिल घटता है, पहले महीने से" : "The bill drops from month one",
+          t: hi ? "कम ग्रिड खपत" : "Lower grid purchases",
           d: hi
-            ? "नेट मीटर आपके द्वारा बनाई गई हर यूनिट को गिनता है। दिन में बनी अतिरिक्त बिजली ग्रिड में जाती है और आपके बिल से घट जाती है।"
-            : "The net meter counts every unit you generate. Daytime surplus flows to the grid and is deducted from your bill.",
+            ? "नेट मीटर ग्रिड से ली गई और ग्रिड को भेजी गई बिजली दर्ज करता है। अतिरिक्त बिजली का क्रेडिट लागू बिलिंग नियमों पर निर्भर है।"
+            : "The net meter records grid imports and exports. Export credits depend on the applicable billing rules.",
         },
         {
           k: "02",
           t: hi ? "टैरिफ बढ़ोतरी से सुरक्षा" : "A hedge against tariff hikes",
           d: hi
-            ? "बिजली दर आमतौर पर हर साल बढ़ती है। सोलर से बनी यूनिट की लागत तय है — इसलिए दर जितनी बढ़ेगी, बचत उतनी बढ़ेगी।"
-            : "Tariffs climb most years. Your solar unit cost is already fixed, so every hike widens the gap in your favour.",
+            ? "अगर ग्रिड की दर बढ़ती है, तो साइट पर उपयोग की गई सोलर बिजली से अधिक बचत हो सकती है।"
+            : "If grid tariffs rise, solar energy you use on site can offset more of your bill.",
         },
         {
           k: "03",
-          t: hi ? "संपत्ति का मूल्य बढ़ता है" : "It adds value to the property",
+          t: hi ? "छत का उपयोग" : "A productive use of roof space",
           d: hi
-            ? "लगा हुआ, प्रमाणित और नेट-मीटर से जुड़ा संयंत्र घर के साथ रहता है — यह खर्च नहीं, स्थायी सुधार है।"
-            : "A commissioned, certified, net-metered plant stays with the house. It is a permanent improvement, not an expense.",
+            ? "पैनल लेआउट पहुँच, छाया और छत की क्षमता की जाँच के बाद तय होगा।"
+            : "The panel layout is planned around roof capacity, access and shading.",
         },
         {
           k: "04",
-          t: hi ? "25 वर्ष का उपकरण" : "Built to run 25 years",
+          t: hi ? "उपकरण की वारंटी" : "Equipment warranty",
           d: hi
-            ? "मॉड्यूल पर 25–30 वर्ष का प्रदर्शन वारंटी मानक है। कोई चलने वाला पुर्ज़ा नहीं, इसलिए रखरखाव बहुत कम।"
-            : "Modules carry 25–30 year performance warranties. No moving parts, so upkeep stays minimal.",
+            ? "उत्पाद और प्रदर्शन वारंटी चुने हुए मॉडल और लिखित निर्माता शर्तों के अनुसार हैं।"
+            : "Product and performance coverage follows the selected models’ written warranty terms.",
         },
       ],
       mythTitle: hi ? "जो अक्सर पूछा जाता है" : "What people ask us first",
@@ -114,8 +114,8 @@ export function getVoltaicCopy(lang: VoltaicLang) {
         {
           q: hi ? "छत को नुकसान?" : "Will it damage the roof?",
           a: hi
-            ? "हर पेनिट्रेशन सील किया जाता है और संरचना छत पर भार समान रूप से बाँटती है।"
-            : "Every penetration is sealed, and the structure spreads load evenly across the slab.",
+            ? "माउंटिंग, भार और वॉटरप्रूफिंग का तरीका साइट पर छत की जाँच के बाद तय होता है।"
+            : "Roof inspection informs the mounting method, load checks and waterproofing details.",
         },
         {
           q: hi ? "सफ़ाई कितनी?" : "How much cleaning?",
@@ -169,14 +169,14 @@ export function getVoltaicCopy(lang: VoltaicLang) {
       sheet: hi ? "बिल विश्लेषण" : "Bill analysis",
       title: hi ? "आपके पिछले 12 महीने।" : "Your last twelve months.",
       lead: hi
-        ? "संयंत्र का आकार इसी खपत पर तय किया गया है — अनुमान पर नहीं।"
-        : "The plant is sized against this consumption, not an assumption.",
+        ? "उपलब्ध मासिक खपत और बिल का सारांश। अनुमानित राशियाँ अलग चिन्हित हैं।"
+        : "A summary of available monthly consumption and bills. Estimated amounts are marked.",
       month: hi ? "माह" : "Month",
       units: hi ? "यूनिट" : "Units",
       energy: hi ? "ऊर्जा" : "Energy",
       fixed: hi ? "फिक्स्ड" : "Fixed",
-      duty: hi ? "ड्यूटी" : "Duty",
-      total: hi ? "कुल" : "Total",
+      duty: hi ? "ड्यूटी और अन्य शुल्क" : "Duty & other charges",
+      total: hi ? "नेट बिल" : "Net bill",
       yearTotal: hi ? "वार्षिक कुल" : "Annual total",
       summerNote: hi ? "गर्मी का उछाल" : "Summer peak",
     },
@@ -185,8 +185,8 @@ export function getVoltaicCopy(lang: VoltaicLang) {
       sheet: hi ? "ऐरे और संरचना डिज़ाइन" : "Array & structural design",
       title: hi ? "छत पर क्या-क्या लगता है।" : "What actually goes on the roof.",
       lead: hi
-        ? "मॉड्यूल और छत के बीच पाँच परतें होती हैं। हर परत का मटीरियल, कोटिंग और फास्टनर पहले से तय है।"
-        : "Five layers sit between the module and your slab. Every layer has a defined material, coating and fastener.",
+        ? "प्रारंभिक माउंटिंग सेक्शन और पवन भार के मान। अंतिम सामग्री, दूरी और फास्टनर साइट की जाँच से तय होंगे।"
+        : "Illustrative mounting section and wind case. Final materials, clearances and fasteners follow site verification.",
       assembly: hi ? "असेंबली सेक्शन" : "Assembly section",
       geometry: hi ? "टिल्ट, पंक्ति दूरी और पवन भार" : "Tilt, row pitch & wind case",
       stack: {
@@ -209,7 +209,7 @@ export function getVoltaicCopy(lang: VoltaicLang) {
         tilt: hi ? "ऐरे टिल्ट" : "Array tilt",
         pitch: hi ? "पंक्ति दूरी" : "Row pitch",
         clearance: hi ? "क्लियरेंस" : "Clearance",
-        wind: hi ? "डिज़ाइन पवन" : "Design wind",
+        wind: hi ? "अनुमानित पवन" : "Assumed wind",
         uplift: hi ? "प्रति मॉड्यूल अपलिफ्ट" : "Uplift / module",
         south: hi ? "दक्षिण" : "South",
         shadow: hi ? "शीत-संक्रांति छाया" : "Winter shadow",
@@ -218,11 +218,11 @@ export function getVoltaicCopy(lang: VoltaicLang) {
       specTitle: hi ? "डिज़ाइन आधार" : "Design basis",
       specs: {
         lat: hi ? "साइट अक्षांश" : "Site latitude",
-        tilt: hi ? "इंस्टॉल टिल्ट" : "Installed tilt",
+        tilt: hi ? "प्रस्तावित झुकाव" : "Proposed tilt",
         azimuth: hi ? "अज़ीमथ" : "Azimuth",
-        area: hi ? "ऐरे क्षेत्रफल" : "Array area",
-        wind: hi ? "पवन ज़ोन" : "Wind zone",
-        pressure: hi ? "डिज़ाइन दाब" : "Design pressure",
+        area: hi ? "कुल पैनल सतह" : "Combined panel surface",
+        wind: hi ? "उदाहरण पवन गति" : "Illustrative wind speed",
+        pressure: hi ? "उदाहरण पवन दाब" : "Illustrative wind pressure",
         anchor: hi ? "एंकरिंग" : "Anchoring",
         pitch: hi ? "पंक्ति दूरी" : "Row pitch",
       },
@@ -233,8 +233,8 @@ export function getVoltaicCopy(lang: VoltaicLang) {
       sheet: hi ? "विद्युत डिज़ाइन" : "Electrical design",
       title: hi ? "सिंगल-लाइन डायग्राम।" : "The single-line diagram.",
       lead: hi
-        ? "पैनल से मीटर तक हर सुरक्षा उपकरण — वही ड्रॉइंग जो इंस्टॉलेशन और DISCOM निरीक्षण में इस्तेमाल होती है।"
-        : "Every protective device from panel to meter — the same drawing used for installation and the DISCOM inspection.",
+        ? "चुने हुए उपकरण पर आधारित प्रारंभिक स्ट्रिंग और ग्रिड कनेक्शन। स्थापना से पहले साइट SLD की समीक्षा होगी।"
+        : "Preliminary string and grid connection plan for the selected equipment. The site SLD is reviewed before installation.",
       stringTitle: hi ? "स्ट्रिंग साइज़िंग गणना" : "String sizing calculation",
       stringLead: (min: number, max: number) =>
         hi
@@ -242,8 +242,8 @@ export function getVoltaicCopy(lang: VoltaicLang) {
           : `Voc rises on the coldest morning and Vmp falls on the hottest afternoon. String length is chosen to stay between those limits (${min}–${max} modules).`,
       cableTitle: hi ? "केबल शेड्यूल" : "Cable schedule",
       testNote: hi
-        ? "सभी मान डिज़ाइन-चरण के अनुमान हैं; कमीशनिंग पर मापे गए मान रिपोर्ट में दर्ज होते हैं।"
-        : "All values are design-stage estimates; measured values are recorded in the commissioning report.",
+        ? "केबल और AC वोल्टेज के मान प्लानिंग अनुमान हैं। साइट माप कमीशनिंग रिपोर्ट में दर्ज होते हैं।"
+        : "Cable and AC voltage values use planning assumptions. Site measurements follow in the commissioning report.",
       cols: {
         param: hi ? "पैरामीटर" : "Parameter",
         value: hi ? "मान" : "Value",
@@ -266,7 +266,7 @@ export function getVoltaicCopy(lang: VoltaicLang) {
         perString: hi ? "मॉड्यूल प्रति स्ट्रिंग" : "Modules per string",
         strings: hi ? "स्ट्रिंग संख्या" : "String count",
         stringVoc: hi ? "स्ट्रिंग Voc (ठंडा)" : "String Voc (cold)",
-        headroom: hi ? "सुरक्षा मार्जिन" : "Safety headroom",
+        headroom: hi ? "इन्वर्टर DC वोल्टेज मार्जिन" : "Inverter DC voltage headroom",
         tempCoeff: hi ? "तापमान गुणांक" : "Temp coefficient",
       },
       sld: {
@@ -397,8 +397,8 @@ export function getVoltaicCopy(lang: VoltaicLang) {
       sheet: hi ? "उत्पादन पूर्वानुमान" : "Generation forecast",
       title: hi ? "साल भर, महीने दर महीने।" : "Month by month, across the year.",
       lead: hi
-        ? "मध्य भारत के विकिरण और मानसून के आधार पर अनुमान। गर्मियों में अधिक, मानसून में कम।"
-        : "Estimated from central-India irradiance and monsoon behaviour: strong summers, softer monsoon months.",
+        ? "वार्षिक अनुमान को मध्य भारत के सामान्य मौसमी पैटर्न से महीनों में बाँटा गया है।"
+        : "The annual estimate is distributed using a Central India seasonal planning profile.",
       units: hi ? "यूनिट" : "units",
       annual: hi ? "वार्षिक" : "Annual",
       daily: hi ? "औसत दैनिक" : "Avg daily",

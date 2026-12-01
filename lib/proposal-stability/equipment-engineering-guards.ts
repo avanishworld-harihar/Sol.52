@@ -10,6 +10,8 @@ import { parseInverterDatasheetText, parseModuleDatasheetText } from "@/lib/equi
 import { moduleCountForPlant } from "@/lib/commercial-bom-panels";
 import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
 import { proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
+import { buildVoltaicEngineering, voltaicMonthlyGenerationUnits } from "@/components/proposals/voltaic/voltaic-live";
+import { MOCK_ZENITH_DATA } from "@/components/proposals/zenith/mock-zenith-data";
 
 export function validateEquipmentEngineeringGuards(): string[] {
   const errors: string[] = [];
@@ -71,6 +73,24 @@ export function validateEquipmentEngineeringGuards(): string[] {
   }
   if (verified.requiredRoofAreaSqFt <= 0 || verified.requiredRoofAreaM2 <= 0) {
     errors.push("[equipment-engineering] shared roof-area calculation is missing");
+  }
+  const voltaic = buildVoltaicEngineering({
+    ...MOCK_ZENITH_DATA,
+    engineering: { ...MOCK_ZENITH_DATA.engineering, equipment: verified },
+  }, null, null, "en");
+  const blocked = buildVoltaicEngineering({
+    ...MOCK_ZENITH_DATA,
+    engineering: { ...MOCK_ZENITH_DATA.engineering, equipment: unsafe },
+  }, null, null, "en");
+  if (voltaic.threePhase || voltaic.acVolts !== 230 || voltaic.design.mpptCount !== 2 ||
+      voltaic.design.inverterMpptMinV !== 40 || voltaic.design.inverterMpptMaxV !== 560 ||
+      voltaic.design.strings[0]?.mppt !== verified.mpptAssignments[0]?.mppt ||
+      voltaic.design.moduleVocTempCoeff !== waaree580.vocTempCoeffPctC) {
+    errors.push("[voltaic] electrical specifications must match the selected equipment snapshot");
+  }
+  if (blocked.design.strings.length || blocked.design.headroomPct !== null ||
+      voltaicMonthlyGenerationUnits(7200).reduce((sum, units) => sum + units, 0) !== 7200) {
+    errors.push("[voltaic] invalid electrical data must stay pending and monthly yield must reconcile");
   }
   const roofSpace = calculateEquipmentRoofSpace(waaree580, 9);
   const expectedPanelArea = 1.134 * 2.278 * 9 * SQ_FT_PER_SQ_M;

@@ -12,6 +12,12 @@
  */
 
 import { computeResidentialEngineeringMetrics } from "@/lib/proposal-engineering-metrics";
+import {
+  buildIndicativeInverterProfile,
+  buildIndicativeModuleProfile,
+  calculateEquipmentEngineering,
+  calculateEquipmentRoofSpace,
+} from "@/lib/equipment-engineering";
 import type { ProposalData } from "@/lib/proposal-data";
 import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposal-ppt";
 import {
@@ -22,171 +28,87 @@ import {
 
 export type VoltaicLang = "en" | "hi";
 
-/* ── Module electrical model ─────────────────────────────────────────────
- * Half-cut mono PERC / TOPCon residential modules sit in a narrow band, so a
- * per-watt model tracks real datasheets closely enough for a design summary.
- * Values are presented as indicative and confirmed against the final datasheet.
- */
-const VOC_TEMP_COEFF_PCT_PER_C = -0.27;
-const MIN_CELL_TEMP_C = 2; // cold winter morning, worst case for Voc
-const MAX_CELL_TEMP_C = 70; // hot roof, worst case for Vmp
-
-/**
- * Indicative module envelope used only until the final make/model datasheet is
- * approved. Half-cut cell count is not the number of cells in electrical
- * series, so multiplying 144 by a cell voltage (the old model) overstated Voc
- * by more than 2× on modern high-current modules.
- */
-function moduleElectricalEnvelope(panelWatt: number) {
-  if (panelWatt >= 650) {
-    return { vocV: 47.6, vmpV: 39.8, cells: "132 half-cut", areaM2: 3.12, efficiencyPct: 22.4 };
-  }
-  if (panelWatt >= 560) {
-    return { vocV: 51.8, vmpV: 43.4, cells: "144 half-cut", areaM2: 2.58, efficiencyPct: 22.1 };
-  }
-  if (panelWatt >= 500) {
-    return { vocV: 49.8, vmpV: 41.8, cells: "144 half-cut", areaM2: 2.58, efficiencyPct: 21.3 };
-  }
-  return { vocV: 41.8, vmpV: 35.0, cells: "108 half-cut", areaM2: 2.0, efficiencyPct: 20.8 };
+/** Central India planning profile. Reconcile rounded monthly bars to the annual estimate. */
+export function voltaicMonthlyGenerationUnits(annualUnits: number) {
+  const weights = [82, 85, 94, 95, 96, 75, 62, 61, 76, 88, 86, 100];
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const annual = Number.isFinite(annualUnits) ? Math.max(0, Math.round(annualUnits)) : 0;
+  let cumulativeWeight = 0;
+  let previous = 0;
+  return weights.map((weight) => {
+    cumulativeWeight += weight;
+    const cumulativeUnits = Math.round(annual * cumulativeWeight / totalWeight);
+    const units = cumulativeUnits - previous;
+    previous = cumulativeUnits;
+    return units;
+  });
 }
 
-function inverterDcEnvelope(systemKw: number) {
-  return systemKw > 10
-    ? { maxDcV: 1100, mpptMinV: 180 }
-    : { maxDcV: 600, mpptMinV: 120 };
-}
+// Shared design calculations use these nominal cell temperatures unless a site case is supplied.
+export const VOLTAIC_MIN_CELL_TEMP_C = 2;
+export const VOLTAIC_MAX_CELL_TEMP_C = 70;
+
+type EquipmentSnapshot = NonNullable<ProposalData["engineering"]["equipment"]>;
 
 export type VoltaicStringDesign = {
+  status: EquipmentSnapshot["status"];
   moduleVocV: number;
   moduleVmpV: number;
   moduleIscA: number;
   moduleImpA: number;
-  moduleCells: string;
-  moduleEfficiencyPct: number;
-  moduleAreaM2: number;
+  moduleVocTempCoeff: number;
+  moduleCells?: string;
+  moduleEfficiencyPct?: number;
   inverterMaxDcV: number;
   inverterMpptMinV: number;
-  /** Voc at the coldest expected cell temperature — sets the string ceiling. */
+  inverterMpptMaxV: number;
   vocColdV: number;
-  /** Vmp at the hottest expected cell temperature — sets the string floor. */
   vmpHotV: number;
   maxModulesPerString: number;
   minModulesPerString: number;
-  modulesPerString: number;
   stringCount: number;
-  /** Modules on the last string when the array does not divide evenly. */
-  remainderModules: number;
+  strings: { mppt: number; modules: number }[];
   stringVocColdV: number;
   stringVmpV: number;
-  stringIscA: number;
   mpptCount: number;
-  headroomPct: number;
+  headroomPct: number | null;
 };
 
-export function voltaicStringDesign(
-  panelCount: number,
-  panelWatt: number,
-  systemKw = 5
-): VoltaicStringDesign {
-  const moduleEnvelope = moduleElectricalEnvelope(panelWatt);
-  const inverter = inverterDcEnvelope(systemKw);
-  const moduleVocV = moduleEnvelope.vocV;
-  const moduleVmpV = moduleEnvelope.vmpV;
-  const moduleImpA = Math.round((panelWatt / moduleVmpV) * 10) / 10;
-  const moduleIscA = Math.round(moduleImpA * 1.06 * 10) / 10;
-
-  const coldFactor = 1 + (VOC_TEMP_COEFF_PCT_PER_C / 100) * (MIN_CELL_TEMP_C - 25);
-  const hotFactor = 1 + (VOC_TEMP_COEFF_PCT_PER_C / 100) * (MAX_CELL_TEMP_C - 25);
-  const vocColdV = Math.round(moduleVocV * coldFactor * 10) / 10;
-  const vmpHotV = Math.round(moduleVmpV * hotFactor * 10) / 10;
-
-  const maxModulesPerString = Math.max(1, Math.floor(inverter.maxDcV / vocColdV));
-  const minModulesPerString = Math.max(1, Math.ceil(inverter.mpptMinV / vmpHotV));
-
-  const count = Math.max(1, panelCount);
-  let modulesPerString = Math.min(maxModulesPerString, count);
-  let stringCount = Math.ceil(count / modulesPerString);
-  /* Prefer balanced strings when the array splits evenly. */
-  if (stringCount > 1) {
-    const balanced = Math.ceil(count / stringCount);
-    if (balanced >= minModulesPerString && balanced <= maxModulesPerString) {
-      modulesPerString = balanced;
-      stringCount = Math.ceil(count / modulesPerString);
-    }
-  }
-  const remainderModules = count - modulesPerString * (stringCount - 1);
-
-  const stringVocColdV = Math.round(vocColdV * modulesPerString);
-  const stringVmpV = Math.round(moduleVmpV * modulesPerString);
-
+function voltaicDesignFromSharedEquipment(snapshot: EquipmentSnapshot): VoltaicStringDesign {
+  const strings = snapshot.status !== "invalid"
+    ? (snapshot.mpptAssignments ?? []).flatMap(({ mppt, stringSizes }) =>
+        stringSizes.map((modules) => ({ mppt, modules })))
+    : [];
+  const complete = strings.length > 0 &&
+    strings.reduce((count, string) => count + string.modules, 0) === snapshot.moduleCount;
+  const shortestString = complete ? Math.min(...strings.map(({ modules }) => modules)) : 0;
   return {
-    moduleVocV,
-    moduleVmpV,
-    moduleIscA,
-    moduleImpA,
-    moduleCells: moduleEnvelope.cells,
-    moduleEfficiencyPct: moduleEnvelope.efficiencyPct,
-    moduleAreaM2: moduleEnvelope.areaM2,
-    inverterMaxDcV: inverter.maxDcV,
-    inverterMpptMinV: inverter.mpptMinV,
-    vocColdV,
-    vmpHotV,
-    maxModulesPerString,
-    minModulesPerString,
-    modulesPerString,
-    stringCount,
-    remainderModules,
-    stringVocColdV,
-    stringVmpV,
-    stringIscA: moduleIscA,
-    mpptCount: stringCount > 1 ? 2 : 1,
-    headroomPct: Math.round((1 - stringVocColdV / inverter.maxDcV) * 100),
-  };
-}
-
-export const VOLTAIC_MIN_CELL_TEMP_C = MIN_CELL_TEMP_C;
-export const VOLTAIC_MAX_CELL_TEMP_C = MAX_CELL_TEMP_C;
-export const VOLTAIC_VOC_TEMP_COEFF = VOC_TEMP_COEFF_PCT_PER_C;
-
-function voltaicDesignFromSharedEquipment(
-  snapshot: NonNullable<ProposalData["engineering"]["equipment"]>
-): VoltaicStringDesign {
-  const maxStringSize = snapshot.stringSizes.length
-    ? Math.max(...snapshot.stringSizes)
-    : Math.max(1, snapshot.moduleCount);
-  const lastStringSize = snapshot.stringSizes.at(-1) ?? maxStringSize;
-  const moduleAreaM2 =
-    snapshot.module.widthMm && snapshot.module.heightMm
-      ? Math.round((snapshot.module.widthMm * snapshot.module.heightMm) / 100_000) / 10
-      : moduleElectricalEnvelope(snapshot.module.watt).areaM2;
-  return {
+    status: snapshot.status === "verified" && !complete ? "indicative" : snapshot.status,
     moduleVocV: snapshot.module.vocV,
     moduleVmpV: snapshot.module.vmpV,
     moduleIscA: snapshot.module.iscA,
     moduleImpA: snapshot.module.impA,
-    moduleCells: snapshot.module.cells ?? "Datasheet value pending",
-    moduleEfficiencyPct:
-      snapshot.module.efficiencyPct ?? moduleElectricalEnvelope(snapshot.module.watt).efficiencyPct,
-    moduleAreaM2,
+    moduleVocTempCoeff: snapshot.module.vocTempCoeffPctC,
+    moduleCells: snapshot.module.cells,
+    moduleEfficiencyPct: snapshot.module.efficiencyPct,
     inverterMaxDcV: snapshot.inverter.maxDcVoltageV,
     inverterMpptMinV: snapshot.inverter.mpptMinV,
+    inverterMpptMaxV: snapshot.inverter.mpptMaxV,
     vocColdV: snapshot.moduleVocColdV,
     vmpHotV: snapshot.moduleVmpHotV,
     maxModulesPerString: snapshot.maxModulesPerString,
     minModulesPerString: snapshot.minModulesPerString,
-    modulesPerString: maxStringSize,
-    stringCount: snapshot.stringCount,
-    remainderModules: lastStringSize,
-    stringVocColdV: snapshot.maxStringVocColdV,
-    stringVmpV: Math.round(snapshot.module.vmpV * maxStringSize),
-    stringIscA: snapshot.module.iscA,
-    mpptCount: Math.min(snapshot.inverter.mpptCount, Math.max(1, snapshot.stringCount)),
-    headroomPct: Math.round(
-      (1 - snapshot.maxStringVocColdV / snapshot.inverter.maxDcVoltageV) * 100
-    ),
+    stringCount: complete ? strings.length : 0,
+    strings: complete ? strings : [],
+    stringVocColdV: complete ? snapshot.maxStringVocColdV : 0,
+    // Using the shortest hot string gives a conservative planning voltage-drop estimate.
+    stringVmpV: Math.round(snapshot.moduleVmpHotV * shortestString),
+    mpptCount: snapshot.inverter.mpptCount,
+    headroomPct: complete
+      ? Math.round((1 - snapshot.maxStringVocColdV / snapshot.inverter.maxDcVoltageV) * 100)
+      : null,
   };
 }
-
 /* ── Cable schedule ──────────────────────────────────────────────────── */
 
 export type VoltaicCableRun = {
@@ -202,6 +124,10 @@ export type VoltaicCableRun = {
 };
 
 const COPPER_RESISTIVITY = 0.0175; // ohm·mm²/m at 20°C
+
+function nominalAcCurrent(kw: number, volts: number, threePhase: boolean) {
+  return Math.round(kw * 10000 / (volts * (threePhase ? Math.sqrt(3) : 1) * 0.98)) / 10;
+}
 
 function dcVoltageDropPct(
   currentA: number,
@@ -235,13 +161,11 @@ export function voltaicCableSchedule(
     acRunM: number;
     dcSqMm: number;
     threePhase: boolean;
+    acVolts: number;
   }
 ): VoltaicCableRun[] {
-  const acVolts = opts.threePhase ? 415 : 230;
-  const acCurrent =
-    Math.round(
-      ((opts.systemKw * 1000) / (acVolts * (opts.threePhase ? 1.732 : 1) * 0.98)) * 10
-    ) / 10;
+  const { acVolts } = opts;
+  const acCurrent = nominalAcCurrent(opts.systemKw, acVolts, opts.threePhase);
   const acSize = acCurrent > 63 ? 25 : acCurrent > 40 ? 16 : acCurrent > 32 ? 10 : acCurrent > 24 ? 6 : 4;
 
   return [
@@ -252,9 +176,9 @@ export function voltaicCableSchedule(
       cores: `2 × 1C`,
       sizeSqMm: opts.dcSqMm,
       lengthM: opts.dcRunM,
-      currentA: design.stringIscA,
+      currentA: design.moduleImpA,
       voltageDropPct: dcVoltageDropPct(
-        design.stringIscA,
+        design.moduleImpA,
         opts.dcRunM,
         opts.dcSqMm,
         design.stringVmpV
@@ -265,12 +189,12 @@ export function voltaicCableSchedule(
       ref: "DC-2",
       from: "DCDB",
       to: "Inverter MPPT",
-      cores: `2 × 1C / MPPT`,
+      cores: `2 × 1C / string`,
       sizeSqMm: opts.dcSqMm,
       lengthM: 3,
-      currentA: design.stringIscA,
+      currentA: design.moduleImpA,
       voltageDropPct: dcVoltageDropPct(
-        design.stringIscA,
+        design.moduleImpA,
         3,
         opts.dcSqMm,
         design.stringVmpV
@@ -281,7 +205,7 @@ export function voltaicCableSchedule(
       ref: "AC-1",
       from: "Inverter",
       to: "ACDB",
-      cores: opts.threePhase ? "4C + E" : "3C + E",
+      cores: opts.threePhase ? "4C + PE" : "2C + PE",
       sizeSqMm: acSize,
       lengthM: 3,
       currentA: acCurrent,
@@ -292,7 +216,7 @@ export function voltaicCableSchedule(
       ref: "AC-2",
       from: "ACDB",
       to: "Net meter / main DB",
-      cores: opts.threePhase ? "4C + E" : "3C + E",
+      cores: opts.threePhase ? "4C + PE" : "2C + PE",
       sizeSqMm: acSize,
       lengthM: opts.acRunM,
       currentA: acCurrent,
@@ -351,7 +275,7 @@ export function voltaicStructuralCase(opts: {
   tiltDeg: number;
   isHi: boolean;
 }): VoltaicStructuralCase {
-  const windSpeedKmph = 150; // IS 875 Part 3 basic wind zone for most of central India
+  const windSpeedKmph = 150; // Illustrative load case pending site-specific structural design.
   const windMs = windSpeedKmph / 3.6;
   /* q = 0.6 Vz² (N/m²), IS 875 Part 3 */
   const designWindPressurePa = Math.round(0.6 * windMs * windMs);
@@ -483,9 +407,14 @@ export function voltaicMajorBom(
   opts: {
     panelCount: number;
     panelWatt: number;
-    systemKw: number;
+    acKw: number;
+    acVolts: number;
     threePhase: boolean;
     isHi: boolean;
+    equipment: EquipmentSnapshot;
+    exactModelsSelected: boolean;
+    moduleWarranty?: string;
+    inverterWarranty?: string;
     makes?: VoltaicEquipmentMakes;
   }
 ): VoltaicBomGroup[] {
@@ -495,7 +424,10 @@ export function voltaicMajorBom(
   const structure = brandOf(data, /structure|mount/i, "HDG GI");
   const panelMake = opts.makes?.panel?.trim() || panel.brand;
   const inverterMake = opts.makes?.inverter?.trim() || inverter.brand;
-  const acVolts = opts.threePhase ? "415 V, 3Φ" : "230 V, 1Φ";
+  const acVolts = `${opts.acVolts} V, ${opts.threePhase ? "3Φ" : "1Φ"}`;
+  const warrantyPending = hi ? "OEM वारंटी की पुष्टि बाकी" : "Confirm OEM warranty";
+  const moduleSpec = [`${opts.panelWatt} Wp`, opts.equipment.module.technology,
+    `${design.moduleVocV} V Voc`, `${design.moduleIscA} A Isc`].filter(Boolean).join(" · ");
 
   return [
     {
@@ -505,11 +437,11 @@ export function voltaicMajorBom(
         {
           ref: "10.1",
           item: hi ? "पीवी मॉड्यूल" : "PV module",
-          make: panelMake,
-          spec: `${opts.panelWatt} Wp · Mono PERC / TOPCon · ${design.moduleVocV} V Voc · ${design.moduleIscA} A Isc`,
+          make: opts.exactModelsSelected ? `${opts.equipment.module.manufacturer} ${opts.equipment.module.model}` : panelMake,
+          spec: moduleSpec,
           qty: `${opts.panelCount} ${hi ? "नग" : "nos"}`,
           standard: "IEC 61215 / 61730 · IS 14286 · ALMM",
-          warranty: panel.warranty || (hi ? "30 वर्ष प्रदर्शन" : "30 yr performance"),
+          warranty: opts.moduleWarranty || warrantyPending,
           note: hi
             ? "हर मॉड्यूल पर फ्लैश-टेस्ट रिपोर्ट; डिस्पैच से पहले सीरियल नंबर दर्ज किए जाते हैं"
             : "Flash-test report per module; serial numbers recorded before dispatch",
@@ -517,11 +449,11 @@ export function voltaicMajorBom(
         {
           ref: "10.2",
           item: hi ? "स्ट्रिंग इन्वर्टर" : "String inverter",
-          make: inverterMake,
-          spec: `${data.meta.inverterKw ?? opts.systemKw} kW · ${design.mpptCount} MPPT · ${acVolts} · IP65`,
+          make: opts.exactModelsSelected ? `${opts.equipment.inverter.manufacturer} ${opts.equipment.inverter.model}` : inverterMake,
+          spec: `${opts.acKw} kW AC · ${design.mpptCount} MPPT · ${acVolts}`,
           qty: `1 ${hi ? "नग" : "no"}`,
           standard: "IEC 62109-1/2 · CEA grid code",
-          warranty: inverter.warranty || (hi ? "10 वर्ष" : "10 yr"),
+          warranty: opts.inverterWarranty || warrantyPending,
           note: hi
             ? "एंटी-आइलैंडिंग सुरक्षा; DISCOM सिंक्रोनाइज़ेशन के लिए ग्रिड-टाई प्रमाणित"
             : "Anti-islanding protection; grid-tie certified for DISCOM synchronisation",
@@ -537,20 +469,20 @@ export function voltaicMajorBom(
           item: hi ? "मॉड्यूल माउंटिंग स्ट्रक्चर" : "Module mounting structure",
           make: structure.brand,
           spec: hi
-            ? `हॉट-डिप गैल्वनाइज़्ड MS · ≥80 µm कोटिंग · ${design.modulesPerString}-अप टेबल`
-            : `Hot-dip galvanized MS · ≥80 µm coating · ${design.modulesPerString}-up tables`,
+            ? "हॉट-डिप गैल्वनाइज़्ड MS · टेबल लेआउट साइट के अनुसार"
+            : "Hot-dip galvanized MS · table layout per site design",
           qty: hi ? "आवश्यकतानुसार" : "As per requirement",
           standard: "IS 875 Part 3 · IS 4759 galvanizing",
           warranty: structure.warranty || (hi ? "10 वर्ष" : "10 yr"),
           note: hi
-            ? "150 km/h विंड ज़ोन के लिए डिज़ाइन; जंग से बचाव हेतु कोई फील्ड कटिंग नहीं"
-            : "Designed for the 150 km/h wind zone; no field cutting, to keep galvanizing intact",
+            ? "साइट के पवन भार और छत की क्षमता की पुष्टि के बाद"
+            : "Confirm site wind loads and roof capacity before fabrication",
         },
         {
           ref: "20.2",
           item: hi ? "बेस प्लेट और केमिकल एंकर" : "Base plate & chemical anchor",
           make: "Hilti / Fischer",
-          spec: hi ? "M12 एंकर · SS 304 फास्टनर" : "M12 anchor · SS 304 fasteners",
+          spec: hi ? "एंकर और फास्टनर रूफ डिज़ाइन के अनुसार" : "Anchor and fastener sizes per roof design",
           qty: hi ? "आवश्यकतानुसार" : "As per requirement",
           standard: "ETA approved anchor",
           warranty: hi ? "स्ट्रक्चर के साथ" : "With structure",
@@ -591,7 +523,8 @@ export function voltaicBalanceBom(
           ref: "30.1",
           item: hi ? "DC सोलर केबल" : "DC solar cable",
           make: wireMake,
-          spec: `${dcRun?.sizeSqMm ?? 4} mm² · 1.5 kV DC · ${hi ? "UV स्थिर, XLPE" : "UV-stable XLPE"}`,
+          spec: dcRun ? `${dcRun.sizeSqMm} mm² · ${hi ? "UV स्थिर, XLPE · प्रारंभिक" : "UV-stable XLPE · indicative"}`
+            : (hi ? "DC डिज़ाइन की पुष्टि बाकी" : "DC design pending"),
           qty: hi ? "आवश्यकतानुसार" : "As per requirement",
           standard: "TUV 2PfG 1169 / IEC 62930",
           warranty: hi ? "25 वर्ष सेवा जीवन" : "25 yr service life",
@@ -603,7 +536,8 @@ export function voltaicBalanceBom(
           ref: "30.2",
           item: hi ? "AC केबल" : "AC cable",
           make: wireMake,
-          spec: `${acRun?.sizeSqMm ?? 4} mm² · ${acRun?.cores ?? "3C + E"} · FRLS`,
+          spec: acRun ? `${acRun.sizeSqMm} mm² · ${acRun.cores} · FRLS · ${hi ? "प्रारंभिक" : "indicative"}`
+            : (hi ? "AC डिज़ाइन की पुष्टि बाकी" : "AC design pending"),
           qty: hi ? "आवश्यकतानुसार" : "As per requirement",
           standard: "IS 694 · IS 7098",
           warranty: hi ? "25 वर्ष सेवा जीवन" : "25 yr service life",
@@ -639,13 +573,15 @@ export function voltaicBalanceBom(
           ref: "40.1",
           item: "DCDB",
           make: opts.dcdbMake?.trim() || (hi ? "अंतिम स्वीकृत ब्रांड" : "Final approved make"),
-          spec: `${design.stringCount} ${hi ? "स्ट्रिंग इनपुट" : "string input"} · ${hi ? "gPV फ्यूज़ + लॉक करने योग्य DC आइसोलेटर + Type II SPD" : "gPV fuse + lockable DC isolator + Type II SPD"} · IP65`,
+          spec: design.stringCount > 0
+            ? `${design.stringCount} ${hi ? "स्ट्रिंग इनपुट · सुरक्षा रेटिंग अंतिम SLD के अनुसार" : "string input(s) · protection ratings per final SLD"}`
+            : (hi ? "स्ट्रिंग और सुरक्षा रेटिंग की पुष्टि बाकी" : "String count and protection ratings pending"),
           qty: `1 ${hi ? "नग" : "no"}`,
           standard: "IEC 61439 · IEC 61643-31",
           warranty: hi ? "5 वर्ष" : "5 yr",
           note: hi
-            ? "हर स्ट्रिंग पर अलग फ्यूज़ ताकि एक स्ट्रिंग की खराबी पूरे ऐरे को बंद न करे"
-            : "Per-string fusing so one faulty string never takes the whole array offline",
+            ? "फ्यूज़, आइसोलेटर और SPD का चयन अंतिम सुरक्षा डिज़ाइन के अनुसार"
+            : "Fuse, isolator and SPD selection follows the approved protection design",
         },
         {
           ref: "40.2",
@@ -708,10 +644,7 @@ export type VoltaicTest = {
   acceptance: string;
 };
 
-export function voltaicCommissioningTests(
-  design: VoltaicStringDesign,
-  isHi: boolean
-): VoltaicTest[] {
+export function voltaicCommissioningTests(isHi: boolean): VoltaicTest[] {
   return [
     {
       ref: "T1",
@@ -723,31 +656,31 @@ export function voltaicCommissioningTests(
       ref: "T2",
       test: isHi ? "ओपन सर्किट वोल्टेज (Voc)" : "Open-circuit voltage (Voc)",
       method: isHi ? "प्रति स्ट्रिंग मापन" : "Measured per string",
-      acceptance: `${Math.round(design.stringVocColdV * 0.9)}–${design.stringVocColdV} V`,
+      acceptance: isHi ? "स्ट्रिंग लंबाई और मापे गए मॉड्यूल तापमान से तुलना" : "Compare with each string’s expected Voc at measured module temperature",
     },
     {
       ref: "T3",
       test: isHi ? "शॉर्ट सर्किट करंट (Isc)" : "Short-circuit current (Isc)",
-      method: isHi ? "क्लैम्प मीटर, पूर्ण धूप" : "Clamp meter, full irradiance",
-      acceptance: `≈ ${design.stringIscA} A ±10%`,
+      method: isHi ? "स्वीकृत PV टेस्ट उपकरण और दर्ज साइट स्थितियाँ" : "Approved PV test instrument and recorded site conditions",
+      acceptance: isHi ? "मापी गई धूप और तापमान के आधार पर तुलना" : "Compare with expected current at measured irradiance and temperature",
     },
     {
       ref: "T4",
       test: isHi ? "इंसुलेशन प्रतिरोध" : "Insulation resistance",
-      method: isHi ? "500 V मेगर, ऐरे–अर्थ" : "500 V megger, array to earth",
-      acceptance: "≥ 1 MΩ",
+      method: isHi ? "ऐरे–अर्थ · लागू परीक्षण वोल्टेज" : "Array to earth at the applicable test voltage",
+      acceptance: isHi ? "लागू परीक्षण प्रक्रिया के अनुसार" : "Per the applicable test procedure and equipment limits",
     },
     {
       ref: "T5",
       test: isHi ? "अर्थ प्रतिरोध" : "Earth resistance",
       method: isHi ? "अर्थ टेस्टर, हर पिट" : "Earth tester, each pit",
-      acceptance: "≤ 1 Ω",
+      acceptance: isHi ? "स्वीकृत अर्थिंग डिज़ाइन के अनुसार" : "Per the approved earthing design",
     },
     {
       ref: "T6",
       test: isHi ? "अर्थ कंटिन्युटी बॉन्डिंग" : "Earth continuity bonding",
       method: isHi ? "फ्रेम से पिट तक" : "Frame to pit",
-      acceptance: "< 0.5 Ω",
+      acceptance: isHi ? "लागू बॉन्डिंग जाँच के अनुसार" : "Verify continuity against the applicable test procedure",
     },
     {
       ref: "T7",
@@ -759,7 +692,7 @@ export function voltaicCommissioningTests(
       ref: "T8",
       test: isHi ? "थर्मल जाँच" : "Thermal scan",
       method: isHi ? "जोड़ों की IR जाँच" : "IR check on terminations",
-      acceptance: isHi ? "कोई हॉट-स्पॉट नहीं" : "No hot-spot above ambient +20 °C",
+      acceptance: isHi ? "जोड़ों में असामान्य ताप वृद्धि की समीक्षा" : "Investigate abnormal temperature rise at terminations",
     },
   ];
 }
@@ -769,6 +702,12 @@ export function voltaicCommissioningTests(
 export type VoltaicEngineeringModel = {
   metrics: ReturnType<typeof computeResidentialEngineeringMetrics>;
   design: VoltaicStringDesign;
+  equipment: EquipmentSnapshot;
+  roofSpace: ReturnType<typeof calculateEquipmentRoofSpace>;
+  exactModelsSelected: boolean;
+  acKw: number;
+  acVolts: number;
+  acCurrentA: number;
   cables: VoltaicCableRun[];
   structural: VoltaicStructuralCase;
   tests: VoltaicTest[];
@@ -790,6 +729,7 @@ export function buildVoltaicEngineering(
 ): VoltaicEngineeringModel {
   const isHi = lang === "hi";
   const sharedEquipment = data.engineering.equipment;
+  const config = pptInput?.residentialConfig;
   const panelWatt =
     sharedEquipment?.module.watt ??
     summary?.panelWatt ??
@@ -802,28 +742,47 @@ export function buildVoltaicEngineering(
     summary?.panels ??
     Math.max(1, Math.ceil((systemKw * 1000 * 1.15) / panelWatt));
 
+  const connectionPhase = config?.pricing?.connectionPhase ??
+    (/three/i.test(pptInput?.customerProfile?.phase ?? "") ? "three_phase" : undefined);
+  const equipment = sharedEquipment ?? calculateEquipmentEngineering({
+    targetAcKw: inverterKw,
+    moduleCountOverride: panelCount,
+    module: buildIndicativeModuleProfile({ manufacturer: config?.solar?.brand, watt: panelWatt }),
+    inverter: buildIndicativeInverterProfile({ ratedAcKw: inverterKw, phase: connectionPhase }),
+  });
+  const acKw = equipment.inverter.ratedAcKw;
+  const threePhase = equipment.inverter.phase === "three_phase";
+  const acVolts = threePhase ? 415 : 230;
+  const selection = config?.equipmentSelection;
+  const quotedWatt = summary?.panelWatt ?? config?.solar?.watt;
+  const exactModule = (quotedWatt == null || quotedWatt === equipment.module.watt) &&
+    (selection?.moduleCatalogId
+      ? selection.moduleCatalogId === equipment.module.id
+      : Boolean(selection?.moduleModel && selection.moduleModel.trim().toLowerCase() === equipment.module.model.toLowerCase()));
+  const exactInverter = selection?.inverterCatalogId
+    ? selection.inverterCatalogId === equipment.inverter.id
+    : Boolean(selection?.inverterModel && selection.inverterModel.trim().toLowerCase() === equipment.inverter.model.toLowerCase());
+  const roofSpace = exactModule && equipment.module.verification === "verified"
+    ? calculateEquipmentRoofSpace(equipment.module, equipment.moduleCount, equipment.roofClearanceFactor)
+    : null;
+
   const fallbackSummary = {
+    ...summary,
     systemKw,
-    panels: panelCount,
-    panelWatt,
-    annualGen: data.closing.annualUnits || Math.round(systemKw * 1460),
-    coverage: 100,
+    inverterKw: acKw,
+    panels: equipment.moduleCount,
+    panelWatt: equipment.module.watt,
+    annualGen: data.closing.annualUnits || summary?.annualGen || 0,
   } as ProposalDeckSummary;
 
-  const metrics = computeResidentialEngineeringMetrics(summary ?? fallbackSummary, {
+  const metrics = computeResidentialEngineeringMetrics(fallbackSummary, {
     location: pptInput?.location,
     state: pptInput?.state,
     siteLat: pptInput?.residentialTechnicalSpecs?.mounting?.siteLat,
   });
 
-  const design = sharedEquipment
-    ? voltaicDesignFromSharedEquipment(sharedEquipment)
-    : voltaicStringDesign(panelCount, panelWatt, inverterKw);
+  const design = voltaicDesignFromSharedEquipment(equipment);
   const layout = pptInput?.residentialTechnicalSpecs?.layout;
-  const threePhase =
-    systemKw > 3 ||
-    pptInput?.residentialConfig?.pricing?.connectionPhase === "three_phase" ||
-    /three/i.test(pptInput?.customerProfile?.phase ?? "");
   const dcRunM = layout?.dcRunLengthM ?? 15;
   const acRunM = layout?.acRunLengthM ?? 8;
   const dcSqMm = layout?.cableDcSqMm ?? 4;
@@ -836,15 +795,22 @@ export function buildVoltaicEngineering(
   return {
     metrics,
     design,
-    cables: voltaicCableSchedule(design, {
-      systemKw: inverterKw,
+    equipment,
+    roofSpace,
+    exactModelsSelected: exactModule && exactInverter,
+    acKw,
+    acVolts,
+    acCurrentA: nominalAcCurrent(acKw, acVolts, threePhase),
+    cables: exactModule && exactInverter && design.stringCount > 0 ? voltaicCableSchedule(design, {
+      systemKw: acKw,
       dcRunM,
       acRunM,
       dcSqMm,
       threePhase,
-    }),
-    structural: voltaicStructuralCase({ panelCount, moduleAreaM2: design.moduleAreaM2, tiltDeg, isHi }),
-    tests: voltaicCommissioningTests(design, isHi),
+      acVolts,
+    }) : [],
+    structural: voltaicStructuralCase({ panelCount: equipment.moduleCount, moduleAreaM2: roofSpace?.moduleAreaM2 ?? 0, tiltDeg, isHi }),
+    tests: voltaicCommissioningTests(isHi),
     threePhase,
     dcRunM,
     acRunM,
