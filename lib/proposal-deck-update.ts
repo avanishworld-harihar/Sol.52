@@ -13,6 +13,7 @@ import { getProposalById } from "@/lib/proposals-store";
 import { ATELIER_PROPOSAL_PRESET_ID } from "@/lib/atelier-proposal-lock";
 import { getEquipmentLibrary } from "@/lib/equipment-library-store";
 import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
+import { GOLDEN_PROPOSAL_PRESET_ID } from "@/lib/golden-proposal-lock";
 import { bumpLeadStatus, upsertPipelineProject } from "@/lib/supabase";
 import type { MonthlyUnits } from "@/lib/types";
 
@@ -168,8 +169,9 @@ export async function updateProposalDeckFromBody(
   if (!proposal) return { ok: false, error: "not_found" };
 
   let pptInput = await buildPptInputFromBody(payload, proposal.ppt_input);
-  const isAtelier = (payload.presetId ?? proposal.preset_id) === ATELIER_PROPOSAL_PRESET_ID;
-  if (isAtelier) {
+  const presetId = payload.presetId ?? proposal.preset_id;
+  const refreshEquipment = presetId === ATELIER_PROPOSAL_PRESET_ID || presetId === GOLDEN_PROPOSAL_PRESET_ID;
+  if (refreshEquipment) {
     const summary = summarizeProposalDeck(pptInput);
     const basis = getProposalEquipmentBasis(pptInput, summary);
     const previousBasis = getProposalEquipmentBasis(proposal.ppt_input, summarizeProposalDeck(proposal.ppt_input));
@@ -216,7 +218,8 @@ export async function updateProposalDeckFromBody(
 
   const ok = await persistMergedProposalDeck(proposalId, mergedPpt, {
     leadId,
-    presetId: isAtelier || proposal.preset_id === ATELIER_PROPOSAL_PRESET_ID ? payload.presetId : undefined,
+    presetId: refreshEquipment || proposal.preset_id === ATELIER_PROPOSAL_PRESET_ID ||
+      proposal.preset_id === GOLDEN_PROPOSAL_PRESET_ID ? payload.presetId : undefined,
   });
   if (!ok) return { ok: false, error: "persist_failed" };
 

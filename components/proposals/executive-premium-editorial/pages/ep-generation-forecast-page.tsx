@@ -10,8 +10,9 @@ type Props = {
 };
 
 export function EpGenerationForecastPage({ data }: Props) {
-  const { copy } = useEpGoldenLang();
+  const { copy, lang } = useEpGoldenLang();
   const g = copy.generation;
+  const hi = lang === "hi";
 
   if (!data.months.length) return null;
 
@@ -25,7 +26,7 @@ export function EpGenerationForecastPage({ data }: Props) {
 
       <div className="ep-gl-gen-peak-legend" aria-hidden>
         <span className="ep-gl-gen-peak-swatch ep-gl-gen-peak-swatch--peak" />
-        <span>{g.peakLegend}</span>
+        <span>{hi ? "अधिक अनुमानित उत्पादन" : "Higher forecast months"}</span>
         <span className="ep-gl-gen-peak-swatch ep-gl-gen-peak-swatch--base" />
         <span>{g.otherLegend}</span>
       </div>
@@ -62,9 +63,12 @@ export function EpGenerationForecastPage({ data }: Props) {
       </div>
 
       <aside className="ep-gl-gen-insight">
-        <p className="ep-gl-gen-insight-tag">{g.insightTag}</p>
-        <h2 className="ep-gl-gen-insight-title">{g.insightTitle}</h2>
-        <p className="ep-gl-gen-insight-body">{g.insightBody}</p>
+        <h2 className="ep-gl-gen-insight-title">{hi ? "अनुमान का आधार" : "Forecast basis"}</h2>
+        <p className="ep-gl-gen-insight-body">{data.location_weighted
+          ? hi ? "वार्षिक प्रस्ताव अनुमान को पास के क्षेत्र के PVGIS सौर डेटा के अनुसार महीनों में बाँटा गया है। छत की दिशा और स्थानीय छाया की पुष्टि साइट पर होगी।"
+            : "The proposal’s annual estimate is distributed using nearby PVGIS monthly solar data. Roof orientation and local shade still need site verification."
+          : hi ? "वार्षिक प्रस्ताव अनुमान को मध्य भारत के सामान्य मौसमी पैटर्न से महीनों में बाँटा गया है। साइट का अलग उत्पादन अध्ययन बाकी है।"
+            : "The proposal’s annual estimate is distributed using a Central India seasonal pattern. A site-specific yield study is pending."}</p>
       </aside>
     </EpLuxuryPage>
   );

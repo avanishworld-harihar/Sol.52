@@ -17,6 +17,7 @@ export type PresetRendererProps = {
   generatedAt?: string;
   installerLogoUrl?: string;
   siteImages?: string[];
+  goldenSolarWeights?: number[];
   /** Legacy web-renderer / commercial extras (optional). */
   showSurveyWorkflowSection?: boolean;
   billAuditBacked?: boolean;

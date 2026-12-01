@@ -2,6 +2,8 @@ import {
   buildIndicativeInverterProfile,
   buildIndicativeModuleProfile,
   calculateEquipmentEngineering,
+  calculateEquipmentRoofSpace,
+  SQ_FT_PER_SQ_M,
 } from "@/lib/equipment-engineering";
 import { BUILT_IN_EQUIPMENT_LIBRARY, resolveInverterProfile, resolveModuleProfile } from "@/lib/equipment-library";
 import { parseInverterDatasheetText, parseModuleDatasheetText } from "@/lib/equipment-datasheet-parser";
@@ -69,6 +71,28 @@ export function validateEquipmentEngineeringGuards(): string[] {
   }
   if (verified.requiredRoofAreaSqFt <= 0 || verified.requiredRoofAreaM2 <= 0) {
     errors.push("[equipment-engineering] shared roof-area calculation is missing");
+  }
+  const roofSpace = calculateEquipmentRoofSpace(waaree580, 9);
+  const expectedPanelArea = 1.134 * 2.278 * 9 * SQ_FT_PER_SQ_M;
+  if (!roofSpace || Math.abs(roofSpace.arrayAreaSqFt - expectedPanelArea) > 0.001 ||
+      Math.round(roofSpace.planningAreaSqFt) !== 300 || roofSpace.allowancePct !== 20 ||
+      calculateEquipmentRoofSpace({ widthMm: 1134 }, 9) !== null) {
+    errors.push("[equipment-engineering] required roof area must use exact panel dimensions and wait for missing dimensions");
+  }
+  const differentRatedCapacity = calculateEquipmentEngineering({
+    targetAcKw: 5.2,
+    moduleCountOverride: 9,
+    module: waaree580,
+    inverter: sungrow5,
+  });
+  if (differentRatedCapacity.dcAcRatio !== 1.044 ||
+      differentRatedCapacity.requiredRoofAreaSqFt !== 300) {
+    errors.push("[equipment-engineering] DC/AC ratio must use rated inverter output");
+  }
+  if (calculateEquipmentEngineering({
+    targetAcKw: 5, moduleCountOverride: 34, module: waaree580, inverter: sungrow5,
+  }).requiredRoofAreaSqFt !== 1134) {
+    errors.push("[equipment-engineering] planning area must round once after converting to square feet");
   }
   const savedBasis = {
     targetAcKw: 5,

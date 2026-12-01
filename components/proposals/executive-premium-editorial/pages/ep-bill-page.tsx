@@ -10,7 +10,7 @@ type Props = {
 };
 
 export function EpBillPage({ data }: Props) {
-  const { copy } = useEpGoldenLang();
+  const { copy, lang } = useEpGoldenLang();
 
   return (
     <EpLuxuryPage>
@@ -57,7 +57,7 @@ export function EpBillPage({ data }: Props) {
             <th>{copy.bill.units}</th>
             <th>{copy.bill.energy}</th>
             <th>{copy.bill.fixed}</th>
-            <th>{copy.bill.duty}</th>
+            <th>{lang === "hi" ? "ड्यूटी और अन्य शुल्क (₹)" : "Duty & other charges (₹)"}</th>
             <th>{copy.bill.netBill}</th>
           </tr>
         </thead>
@@ -69,7 +69,9 @@ export function EpBillPage({ data }: Props) {
               <td>{fmtInr(m.energy_inr)}</td>
               <td>{fmtInr(m.fixed_inr)}</td>
               <td>{fmtInr(m.duty_inr)}</td>
-              <td className={m.highlight_net ? "ep-gl-net-gold" : undefined}>{fmtInr(m.net_inr)}</td>
+              <td className={m.highlight_net ? "ep-gl-net-gold" : undefined}>
+                {fmtInr(m.net_inr)}{!m.recorded_net && m.net_inr !== 0 ? <sup aria-label={lang === "hi" ? "अनुमानित" : "Estimated"}>*</sup> : null}
+              </td>
             </tr>
           ))}
           <tr className="ep-gl-total-row">
@@ -82,7 +84,8 @@ export function EpBillPage({ data }: Props) {
           </tr>
         </tbody>
       </table>
-      <p className="ep-gl-footnote">{copy.bill.footnote}</p>
+      {data.months.some((month) => !month.recorded_net && month.net_inr !== 0) &&
+        <p className="ep-gl-footnote">{lang === "hi" ? "* अनुमानित बिल। वार्षिक कुल में दर्ज और अनुमानित महीने शामिल हैं।" : "* Estimated bill. The annual total includes recorded and estimated months where applicable."}</p>}
     </EpLuxuryPage>
   );
 }

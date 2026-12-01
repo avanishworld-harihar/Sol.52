@@ -12,6 +12,8 @@ export default function GoldenAdapter({
   pptInput,
   summary,
   siteImages,
+  goldenSolarWeights,
+  data,
 }: PresetRendererProps) {
   return (
     <ExecutivePremiumNextgenRenderer
@@ -20,6 +22,8 @@ export default function GoldenAdapter({
       pptInput={pptInput}
       summary={summary}
       siteImages={siteImages}
+      equipment={data.engineering.equipment}
+      monthlySolarWeights={goldenSolarWeights}
     />
   );
 }

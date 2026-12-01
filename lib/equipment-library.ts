@@ -649,7 +649,7 @@ function norm(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-function manufacturerKey(value: string | null | undefined): string {
+export function equipmentManufacturerKey(value: string | null | undefined): string {
   return norm(value)
     .replace(/\b(?:solar|energies|energy|power|limited|ltd|pvt|private)\b/g, " ")
     .replace(/\s+/g, " ")
@@ -664,12 +664,12 @@ export function resolveModuleProfile(
     ? library.modules.find((entry) => entry.id === input.catalogId)
     : undefined;
   if (byId) return byId;
-  const manufacturer = manufacturerKey(input.manufacturer);
+  const manufacturer = equipmentManufacturerKey(input.manufacturer);
   const model = norm(input.model);
   const exact = library.modules.find(
     (entry) =>
       entry.watt === Math.round(input.watt) &&
-      (!manufacturer || manufacturerKey(entry.manufacturer) === manufacturer) &&
+      (!manufacturer || equipmentManufacturerKey(entry.manufacturer) === manufacturer) &&
       (!model || norm(entry.model) === model)
   );
   return exact ?? buildIndicativeModuleProfile(input);
@@ -689,11 +689,11 @@ export function resolveInverterProfile(
     ? library.inverters.find((entry) => entry.id === input.catalogId)
     : undefined;
   if (byId) return byId;
-  const manufacturer = manufacturerKey(input.manufacturer);
+  const manufacturer = equipmentManufacturerKey(input.manufacturer);
   const model = norm(input.model);
   const exact = library.inverters.find(
     (entry) =>
-      (!manufacturer || manufacturerKey(entry.manufacturer) === manufacturer) &&
+      (!manufacturer || equipmentManufacturerKey(entry.manufacturer) === manufacturer) &&
       (!model || norm(entry.model) === model) &&
       (!input.phase || entry.phase === input.phase) &&
       Math.abs(entry.ratedAcKw - input.ratedAcKw) <= 0.2

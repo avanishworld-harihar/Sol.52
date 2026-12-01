@@ -10,7 +10,10 @@ type Props = {
 };
 
 export function EpExecutionPage({ data }: Props) {
-  const { copy } = useEpGoldenLang();
+  const { copy, lang } = useEpGoldenLang();
+  const hi = lang === "hi";
+  const hasBank = data.account_number !== "—" && data.ifsc !== "—";
+  const hasUpi = data.upi_id !== "—";
 
   return (
     <EpLuxuryPage>
@@ -57,23 +60,28 @@ export function EpExecutionPage({ data }: Props) {
               </tbody>
             </table>
 
-            <p className="ep-gl-receipt-title">{copy.execution.bankDetails}</p>
-            <div className="ep-gl-bank-box">
+            {hasBank && <>
+              <p className="ep-gl-receipt-title">{copy.execution.bankDetails}</p>
+              <div className="ep-gl-bank-box">
               <p className="ep-gl-bank-label">{copy.execution.beneficiary}</p>
               <p className="ep-gl-bank-value serif">{data.company}</p>
               <p className="ep-gl-bank-label">{copy.execution.accountNo}</p>
               <p className="ep-gl-bank-value mono">{data.account_number}</p>
               <p className="ep-gl-bank-label">{copy.execution.ifsc}</p>
               <p className="ep-gl-bank-value mono">{data.ifsc}</p>
-            </div>
+              </div>
+            </>}
 
-            <div className="ep-gl-upi-box">
+            {hasUpi && <div className="ep-gl-upi-box">
               <p className="ep-gl-upi-label">{copy.execution.upi}</p>
               <p className="ep-gl-upi-id">{data.upi_id}</p>
-            </div>
+            </div>}
           </div>
         </div>
       </div>
+      <p className="ep-gl-handover"><strong>{hi ? "हैंडओवर" : "At handover"}</strong> · {hi
+        ? "अंतिम उपकरण सूची, वारंटी, सिंगल-लाइन डायग्राम, सुरक्षा जाँच रिकॉर्ड और मॉनिटरिंग एक्सेस देखें।"
+        : "Review the final equipment list, warranty papers, single-line diagram, safety test records and monitoring access."}</p>
     </EpLuxuryPage>
   );
 }

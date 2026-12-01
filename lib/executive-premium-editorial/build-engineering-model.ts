@@ -9,6 +9,7 @@ import {
 import { epGoldenCopy } from "@/lib/executive-premium-editorial/ep-golden-i18n";
 import { withResolvedResidentialTechnicalSpecs } from "@/lib/resolve-residential-technical-specs";
 import type { EditorialEngineeringModel, EditorialWarrantyModel } from "@/lib/executive-premium-editorial/types";
+import { calculateEquipmentRoofSpace, SQ_FT_PER_SQ_M, type EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
 
 const M2_PER_PANEL = 2.2;
 const MAX_VISUAL_PANELS = 24;
@@ -26,10 +27,16 @@ function resolvePanelImageUrl(summary: ProposalDeckSummary): string {
   return "/assets/hardware/panel.png";
 }
 
+function isSelectedModel(profile: { id: string; model: string }, catalogId?: string, model?: string) {
+  if (catalogId) return profile.id === catalogId;
+  return Boolean(model && profile.model.trim().toLowerCase() === model.trim().toLowerCase());
+}
+
 export function buildEditorialEngineeringModel(
   pptInput: PremiumProposalPptInput,
   summary: ProposalDeckSummary,
-  lang: ProposalLang = "en"
+  lang: ProposalLang = "en",
+  goldenEquipment?: EquipmentEngineeringSnapshot
 ): EditorialEngineeringModel {
   const resolved = withResolvedResidentialTechnicalSpecs(pptInput);
   const specs = resolved.residentialTechnicalSpecs;
@@ -39,7 +46,7 @@ export function buildEditorialEngineeringModel(
     siteLat: specs?.mounting?.siteLat,
   });
   const tiltDeg = specs?.mounting?.actualTiltDeg ?? metrics.tiltDeg;
-  const equipment = pptInput.equipmentEngineeringSnapshot;
+  const equipment = goldenEquipment ?? pptInput.equipmentEngineeringSnapshot;
   const panelCount = Math.max(
     1,
     equipment?.moduleCount ??
@@ -47,7 +54,16 @@ export function buildEditorialEngineeringModel(
   );
   const moduleAreaM2 = equipment?.moduleAreaM2 || M2_PER_PANEL;
   const roofAreaM2 = equipment?.requiredRoofAreaM2 ?? Math.round(panelCount * moduleAreaM2 * 1.2);
-  const roofAreaSqFt = equipment?.requiredRoofAreaSqFt ?? Math.round(roofAreaM2 * 10.7639);
+  const roofAreaSqFt = equipment?.requiredRoofAreaSqFt ?? Math.round(roofAreaM2 * SQ_FT_PER_SQ_M);
+  const selection = pptInput.residentialConfig?.equipmentSelection;
+  const moduleSelected = goldenEquipment != null &&
+    isSelectedModel(goldenEquipment.module, selection?.moduleCatalogId, selection?.moduleModel) &&
+    (summary.panelWatt == null || summary.panelWatt === goldenEquipment.module.watt);
+  const inverterSelected = goldenEquipment != null &&
+    isSelectedModel(goldenEquipment.inverter, selection?.inverterCatalogId, selection?.inverterModel);
+  const roofSpace = goldenEquipment && moduleSelected && goldenEquipment.module.verification === "verified"
+    ? calculateEquipmentRoofSpace(goldenEquipment.module, panelCount, goldenEquipment.roofClearanceFactor)
+    : null;
 
   return {
     // Compact yield-only rows — capacity/PR/ratio/latitude live in blueprint UI (no duplicate annual gen).
@@ -79,16 +95,19 @@ export function buildEditorialEngineeringModel(
     panel_image_url: resolvePanelImageUrl(summary),
     azimuth_deg: 180,
     site_lat_label: `~${metrics.siteLat.toFixed(1)}° N (${metrics.cityLabel})`,
-    roof_area_m2: roofAreaM2,
-    roof_area_sqft: roofAreaSqFt,
-    m2_per_panel: moduleAreaM2,
-    ac_kw: metrics.acCapacityKw,
-    dc_kwp: metrics.dcCapacityKwp,
-    dc_ac_ratio: metrics.dcAcRatio,
+    roof_area_m2: goldenEquipment ? roofSpace?.planningAreaM2 ?? 0 : roofAreaM2,
+    roof_area_sqft: goldenEquipment ? roofSpace?.planningAreaSqFt ?? 0 : roofAreaSqFt,
+    m2_per_panel: goldenEquipment ? roofSpace?.moduleAreaM2 ?? 0 : moduleAreaM2,
+    ac_kw: goldenEquipment?.inverter.ratedAcKw ?? metrics.acCapacityKw,
+    dc_kwp: goldenEquipment?.actualDcKw ?? metrics.dcCapacityKwp,
+    dc_ac_ratio: goldenEquipment?.dcAcRatio ?? metrics.dcAcRatio,
     performance_ratio_pct: metrics.performanceRatioPct,
     peak_sun_hours: metrics.peakSunHours,
     specific_yield: metrics.specificYieldKwhPerKwp,
     load_coverage_pct: metrics.loadCoveragePct,
+    golden: goldenEquipment
+      ? { equipment: goldenEquipment, moduleSelected, inverterSelected, roofSpace }
+      : undefined,
   };
 }
 

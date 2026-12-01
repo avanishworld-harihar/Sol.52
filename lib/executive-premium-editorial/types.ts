@@ -14,12 +14,14 @@ export type EditorialBillMonth = {
   is_summer_peak: boolean;
   highlight_net: boolean;
   bar_height_pct: number;
+  recorded_net?: boolean;
 };
 
 export type EditorialEmiRow = {
   tenure_label: string;
   interest_paid_inr: number;
   monthly_emi_inr: number;
+  total_repayment_inr?: number;
 };
 
 export type EditorialBomRow = {
@@ -109,6 +111,12 @@ export type EditorialEngineeringModel = {
   peak_sun_hours: number;
   specific_yield: number;
   load_coverage_pct: number;
+  golden?: {
+    equipment: import("@/lib/equipment-engineering").EquipmentEngineeringSnapshot;
+    moduleSelected: boolean;
+    inverterSelected: boolean;
+    roofSpace: ReturnType<typeof import("@/lib/equipment-engineering").calculateEquipmentRoofSpace>;
+  };
 };
 
 export type EditorialWarrantyModel = {
@@ -145,11 +153,13 @@ export type ExecutivePremiumEditorialModel = {
     monthly_savings_inr: number;
     lifetime_profit_inr: number;
     emi_rows: EditorialEmiRow[];
+    finance?: { rate: number; principal: number };
   };
   /** Monthly units/savings only — annual totals live on requirement / economics / closing. */
   generation: {
     months: EditorialGenerationMonth[];
     effective_rate_inr: number;
+    location_weighted?: boolean;
   };
   impact: {
     co2_tons: number;

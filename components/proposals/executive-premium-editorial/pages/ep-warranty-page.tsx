@@ -65,7 +65,7 @@ export function EpWarrantyPage({ data }: Props) {
       <h1 className="ep-gl-h1">{copy.warranty.title}</h1>
       <p className="ep-gl-lead">{data.intro}</p>
 
-      <div className="ep-gl-warranty-hero">
+      {data.highlights.length > 0 && <div className="ep-gl-warranty-hero">
         {data.highlights.map((h) => (
           <div key={h.label} className="ep-gl-warranty-card">
             <div className="ep-gl-warranty-card-icon">
@@ -78,7 +78,7 @@ export function EpWarrantyPage({ data }: Props) {
             <div className="ep-gl-warranty-card-label">{h.label}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
       <table className="ep-gl-warranty-table">
         <thead>

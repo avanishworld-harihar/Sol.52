@@ -2857,7 +2857,11 @@ function ProposalPageContent() {
       const json = (await response.json().catch(() => ({}))) as {
         error?: string;
         code?: string;
+        details?: { errors?: string[] };
       };
+      if (json.code === "equipment_engineering_invalid") {
+        throw new Error(json.details?.errors?.join(" ") || json.error || "Select an electrically compatible module and inverter.");
+      }
       if (response.status === 402) {
         toast.error("Cannot create proposal", json.error || "Proposal creation is temporarily unavailable.");
         return null;

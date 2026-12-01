@@ -14,7 +14,8 @@ type Props = {
 };
 
 export function EpEconomicsPage({ data }: Props) {
-  const { copy } = useEpGoldenLang();
+  const { copy, lang } = useEpGoldenLang();
+  const hi = lang === "hi";
   const roiSteps = [
     { key: "invest" as const, label: copy.economics.invest },
     { key: "save" as const, label: copy.economics.monthlySave },
@@ -25,7 +26,7 @@ export function EpEconomicsPage({ data }: Props) {
   const roiValues = {
     invest: fmtInrSpaced(data.net_cost_inr),
     save: fmtInr(data.monthly_savings_inr),
-    recover: `${data.payback_years.toFixed(1)} ${copy.economics.years}`,
+    recover: data.payback_years > 0 ? `${data.payback_years.toFixed(1)} ${copy.economics.years}` : "—",
     profit: fmtLifetimeBenefitInr(data.lifetime_profit_inr),
   };
 
@@ -62,11 +63,13 @@ export function EpEconomicsPage({ data }: Props) {
           ))}
         </div>
         <p className="ep-gl-roi-journey-foot">
-          {copy.economics.roiFoot(data.payback_years.toFixed(1))}
+          {data.payback_years > 0
+            ? hi ? "बचत और पेबैक बिजली उपयोग, टैरिफ और वास्तविक उत्पादन पर निर्भर हैं।" : "Savings and payback depend on electricity use, tariffs and actual solar production."
+            : hi ? "पर्याप्त बचत डेटा मिलने पर पेबैक का अनुमान दिखेगा।" : "A payback estimate will appear when savings data is available."}
         </p>
       </div>
 
-      <div className="ep-gl-grid-2 ep-gl-economics-detail">
+      <div className={`ep-gl-grid-2 ep-gl-economics-detail${data.finance ? "" : " ep-gl-cost-only"}`}>
         <div className="ep-gl-col-half ep-gl-col-left">
           <p className="ep-gl-economics-detail-title">{copy.economics.costBreakdown}</p>
           <div className="ep-gl-waterfall-row">
@@ -88,15 +91,16 @@ export function EpEconomicsPage({ data }: Props) {
           </div>
         </div>
 
-        <div className="ep-gl-col-half ep-gl-col-right">
+        {data.finance && <div className="ep-gl-col-half ep-gl-col-right">
           <div className="ep-gl-emi-container">
             <h3 className="ep-gl-emi-title">{copy.economics.financing}</h3>
+            <p className="ep-gl-emi-basis">{fmtInrSpaced(data.finance.principal)} {hi ? "ऋण राशि" : "illustrative loan"} · {data.finance.rate}% {hi ? "वार्षिक ब्याज" : "annual interest"}</p>
             <table className="ep-gl-emi-table">
               <thead>
                 <tr>
                   <th>{copy.economics.plan}</th>
-                  <th>{copy.economics.interest}</th>
                   <th>{copy.economics.emi}</th>
+                  <th>{hi ? "कुल भुगतान" : "Total repayment"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -106,15 +110,16 @@ export function EpEconomicsPage({ data }: Props) {
                   return (
                     <tr key={row.tenure_label}>
                       <td style={borderStyle}>{row.tenure_label}</td>
-                      <td style={borderStyle}>₹ {fmtInr(row.interest_paid_inr)}</td>
                       <td style={borderStyle}>₹ {fmtInr(row.monthly_emi_inr)}/mo</td>
+                      <td style={borderStyle}>{fmtInrSpaced(row.total_repayment_inr ?? 0)}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
+            <p className="ep-gl-emi-basis">{hi ? "गणना सब्सिडी से पहले की सिस्टम कीमत पर है। शुल्क और मंज़ूरी ऋणदाता के अनुसार हैं।" : "Uses the system price before subsidy. Approval and fees depend on the lender."}</p>
           </div>
-        </div>
+        </div>}
       </div>
     </EpLuxuryPage>
   );

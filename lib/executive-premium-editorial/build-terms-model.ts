@@ -56,7 +56,8 @@ function documentsRequired(lang: ProposalLang): string[] {
 export function buildEditorialTermsModel(
   summary: ProposalDeckSummary,
   installerName: string,
-  lang: ProposalLang = "en"
+  lang: ProposalLang = "en",
+  quotedWarrantyOnly = false
 ): EditorialTermsModel {
   const brand = installerName.trim() || summary.installer.trim() || "Harihar Solar";
   const freeAmcYears = summary.amcSelectedYears ?? 1;
@@ -125,9 +126,16 @@ export function buildEditorialTermsModel(
           "Standard force majeure provisions apply; service deficiencies during such events shall be communicated to the client within one week of occurrence.",
         ];
 
+  const conditions = termsConditions(lang);
+  if (quotedWarrantyOnly) {
+    conditions.splice(3, 3, lang === "hi"
+      ? "उपकरण की उत्पाद और प्रदर्शन वारंटी चुने गए मॉडल की लिखित निर्माता शर्तों और इंस्टॉलेशन वारंटी कोटेशन के अनुसार होगी।"
+      : "Product and performance warranties follow the selected models’ written manufacturer terms. Installation coverage is set by the signed quote.");
+  }
+
   return {
     installer_name: brand,
-    terms_conditions: termsConditions(lang),
+    terms_conditions: conditions,
     documents_required: documentsRequired(lang),
     amc_objective: amcObjective,
     amc_scope: amcScope,

@@ -560,6 +560,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         const designsJson = (await designsRes.json()) as ApiEnvelope<DesignSummary[]>;
         const catalogJson = (await catalogRes.json()) as ApiEnvelope<{
           orgModules?: PanelSpec[];
+          verifiedModules?: PanelSpec[];
         }>;
         if (cancelled) return;
         if (!projectJson.ok || !projectJson.data) {
@@ -570,7 +571,12 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           catalogJson.ok && Array.isArray(catalogJson.data?.orgModules)
             ? catalogJson.data.orgModules
             : [],
-          readCustomPanelModules()
+          [
+            ...(catalogJson.ok && Array.isArray(catalogJson.data?.verifiedModules)
+              ? catalogJson.data.verifiedModules
+              : []),
+            ...readCustomPanelModules(),
+          ]
         );
         setModuleCatalog(loadedCatalog);
 
@@ -5187,7 +5193,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               </select>
             </label>
             <label className="mt-2 block text-[11px] font-bold text-slate-600 dark:text-slate-300">
-              Watt
+              Panel wattage & model
               <select
                 value={panelSpec.catalog_id ?? panelSpec.model}
                 onChange={(event) => {
@@ -5207,6 +5213,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                   (item) => (
                     <option key={item.catalog_id ?? item.model} value={item.catalog_id ?? item.model}>
                       {item.wattage}W
+                      {item.model !== `${item.wattage}W Mono` ? ` · ${item.model}` : ""}
                       {item.catalog_id?.startsWith("org-")
                         ? " · org"
                         : item.catalog_id?.startsWith("custom-")

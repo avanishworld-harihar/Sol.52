@@ -2,6 +2,7 @@
 
 import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposal-ppt";
 import { ExecutivePremiumEditorialRenderer } from "@/components/proposals/executive-premium-editorial/executive-premium-editorial-renderer";
+import type { EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
 
 export type ExecutivePremiumNextgenRendererProps = {
   proposalId: string;
@@ -9,6 +10,8 @@ export type ExecutivePremiumNextgenRendererProps = {
   pptInput: PremiumProposalPptInput;
   summary: ProposalDeckSummary;
   siteImages?: string[];
+  equipment?: EquipmentEngineeringSnapshot | null;
+  monthlySolarWeights?: number[];
 };
 
 /**
@@ -18,6 +21,8 @@ export type ExecutivePremiumNextgenRendererProps = {
 export function ExecutivePremiumNextgenRenderer({
   pptInput,
   summary,
+  equipment,
+  monthlySolarWeights,
 }: ExecutivePremiumNextgenRendererProps) {
-  return <ExecutivePremiumEditorialRenderer pptInput={pptInput} summary={summary} />;
+  return <ExecutivePremiumEditorialRenderer pptInput={pptInput} summary={summary} equipment={equipment} monthlySolarWeights={monthlySolarWeights} />;
 }

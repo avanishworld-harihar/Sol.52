@@ -13,7 +13,8 @@ type Props = {
 };
 
 export function EpClosingPage({ data, showLogo = false, showName = true, logoUrl }: Props) {
-  const { copy } = useEpGoldenLang();
+  const { copy, lang } = useEpGoldenLang();
+  const hi = lang === "hi";
   const units = Math.round(data.annual_units).toLocaleString("en-IN");
   const companyName = showName ? data.installer_name?.trim() : undefined;
   const logo = showLogo ? logoUrl?.trim() || undefined : undefined;
@@ -27,16 +28,16 @@ export function EpClosingPage({ data, showLogo = false, showName = true, logoUrl
 
       <div className="ep-gl-closing-hero">
         <p className="ep-gl-closing-eyebrow">{copy.closing.congrats(data.customer_name || undefined)}</p>
-        <h1 className="ep-gl-closing-title">{copy.closing.heroTitle}</h1>
+        <h1 className="ep-gl-closing-title">{hi ? "आपके सोलर प्रोजेक्ट का अगला कदम" : "The next step for your solar project"}</h1>
 
         <div className="ep-gl-closing-highlights">
           <div className="ep-gl-closing-highlight">
             <span className="ep-gl-closing-highlight-value">{units}</span>
-            <span className="ep-gl-closing-highlight-label">{copy.closing.unitsYear}</span>
+            <span className="ep-gl-closing-highlight-label">{hi ? "अनुमानित वार्षिक यूनिट" : "Estimated units per year"}</span>
           </div>
 
           <div className="ep-gl-closing-highlight ep-gl-closing-highlight--wealth">
-            <span className="ep-gl-closing-wealth-kicker">{copy.closing.lifetimeWealth}</span>
+            <span className="ep-gl-closing-wealth-kicker">{hi ? "25 वर्षों का अनुमानित शुद्ध लाभ" : "Estimated net benefit over 25 years"}</span>
             <span className="ep-gl-closing-highlight-value ep-gl-closing-wealth-value">
               ₹{fmtInr(data.lifetime_wealth_inr)}
             </span>

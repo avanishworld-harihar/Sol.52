@@ -4,14 +4,14 @@ import { EpLuxuryPage } from "@/components/proposals/executive-premium-editorial
 import { useEpGoldenLang } from "@/components/proposals/executive-premium-editorial/ep-golden-lang-context";
 
 type Props = {
-  systemKw: number;
-  coveragePct: number;
-  assetProfileLine: string;
+  arrayKwp: number;
+  coveragePct: number | null;
+  inverterKw: number;
   annualGenKwh: number;
 };
 
-export function EpRequirementPage({ systemKw, coveragePct, assetProfileLine, annualGenKwh }: Props) {
-  const { copy } = useEpGoldenLang();
+export function EpRequirementPage({ arrayKwp, coveragePct, inverterKw, annualGenKwh }: Props) {
+  const { copy, lang } = useEpGoldenLang();
 
   return (
     <EpLuxuryPage className="ep-gl-requirement-page">
@@ -24,13 +24,13 @@ export function EpRequirementPage({ systemKw, coveragePct, assetProfileLine, ann
       <div className="ep-gl-requirement-hero">
         <div className="ep-gl-audit-metrics-row">
           <div className="ep-gl-audit-metric-box">
-            <p className="ep-gl-huge-number green">{coveragePct}%</p>
+            <p className="ep-gl-huge-number green">{coveragePct == null ? "—" : `${coveragePct}%`}</p>
             <p className="ep-gl-huge-label">{copy.requirement.heroLabel}</p>
           </div>
           <div className="ep-gl-audit-metric-box">
-            <p className="ep-gl-huge-number">{systemKw} kW</p>
+            <p className="ep-gl-huge-number">{arrayKwp} kWp</p>
             <p className="ep-gl-huge-label">{copy.requirement.proposedSystem}</p>
-            <p className="ep-gl-metric-caption">{assetProfileLine}</p>
+            <p className="ep-gl-metric-caption">{inverterKw} kW AC {lang === "hi" ? "इन्वर्टर" : "inverter"}</p>
           </div>
           <div className="ep-gl-audit-metric-box">
             <p className="ep-gl-huge-number">{annualGenKwh.toLocaleString("en-IN")}</p>
@@ -39,6 +39,9 @@ export function EpRequirementPage({ systemKw, coveragePct, assetProfileLine, ann
           </div>
         </div>
       </div>
+      <p className="ep-gl-handover">{lang === "hi"
+        ? "उत्पादन और कवरेज का अनुमान आपकी दी हुई बिजली आवश्यकता पर आधारित है। वास्तविक उत्पादन छत के लेआउट, छाया और मौसम पर निर्भर है।"
+        : "Coverage is based on the stated electricity requirement. Actual generation depends on the roof layout, shade and weather."}</p>
     </EpLuxuryPage>
   );
 }

@@ -9,13 +9,15 @@ type Props = {
 };
 
 export function EpBomPage({ bomRows }: Props) {
-  const { copy } = useEpGoldenLang();
+  const { copy, lang } = useEpGoldenLang();
 
   return (
     <EpLuxuryPage className="ep-gl-bom-page">
       <div className="ep-gl-section-tag">{copy.bom.tag}</div>
       <h1 className="ep-gl-h1">{copy.bom.title}</h1>
-      <p className="ep-gl-lead ep-gl-bom-lead">{copy.bom.lead}</p>
+      <p className="ep-gl-lead ep-gl-bom-lead">{lang === "hi"
+        ? "इस कोटेशन में चुने गए उपकरण, उनकी मात्रा और लिखित वारंटी।"
+        : "Quoted equipment, quantities and written warranty coverage."}</p>
 
       <div className="ep-gl-manifest-list">
         {bomRows.map((row, i) => {
@@ -29,12 +31,12 @@ export function EpBomPage({ bomRows }: Props) {
               </div>
               <div className="ep-gl-manifest-right" style={isLast ? { borderBottom: "none" } : undefined}>
                 <p className="ep-gl-manifest-spec">{row.spec}</p>
-                <ul className="ep-gl-manifest-tech">
+                {row.technical_points.length > 0 && <ul className="ep-gl-manifest-tech">
                   {row.technical_points.map((point) => (
                     <li key={point}>{point}</li>
                   ))}
-                </ul>
-                <p className="ep-gl-manifest-desc">{row.description}</p>
+                </ul>}
+                {row.description && <p className="ep-gl-manifest-desc">{row.description}</p>}
               </div>
             </div>
           );

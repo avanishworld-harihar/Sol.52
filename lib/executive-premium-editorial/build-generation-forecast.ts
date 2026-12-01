@@ -32,24 +32,35 @@ export type EditorialGenerationMonth = {
 
 export function buildEditorialGenerationMonths(
   annualUnits: number,
-  annualSavingsInr: number
+  annualSavingsInr: number,
+  monthlyWeights?: number[]
 ): EditorialGenerationMonth[] {
-  const shareSum = MP_GEN_SHARE.reduce((s, v) => s + v, 0);
-  const maxShare = Math.max(...MP_GEN_SHARE);
+  const shares = monthlyWeights?.length === 12 && monthlyWeights.every((value) => Number.isFinite(value) && value >= 0) &&
+    monthlyWeights.some((value) => value > 0) ? monthlyWeights : MP_GEN_SHARE;
+  const shareSum = shares.reduce((s, v) => s + v, 0);
+  const maxShare = Math.max(...shares);
+  const peakMonths = monthlyWeights === shares
+    ? new Set(shares.map((share, i) => ({ share, i })).sort((a, b) => b.share - a.share).slice(0, 3).map(({ i }) => i))
+    : null;
+  let cumulativeShare = 0;
   const effectiveSavingPerUnit =
     annualUnits > 0 && annualSavingsInr > 0 ? annualSavingsInr / annualUnits : 0;
 
   return MONTH_SHORT.map((label, i) => {
-    const share = MP_GEN_SHARE[i]! / shareSum;
-    const units = annualUnits > 0 ? Math.round(annualUnits * share) : 0;
+    const share = shares[i]! / shareSum;
+    const previousShare = cumulativeShare;
+    cumulativeShare += share;
+    const units = annualUnits <= 0 ? 0 : monthlyWeights === shares
+      ? Math.round(annualUnits * cumulativeShare) - Math.round(annualUnits * previousShare)
+      : Math.round(annualUnits * share);
     const savings_inr =
       effectiveSavingPerUnit > 0 ? Math.round(units * effectiveSavingPerUnit) : 0;
     return {
       label,
       units,
       savings_inr,
-      bar_pct: Math.max(12, Math.round((MP_GEN_SHARE[i]! / maxShare) * 100)),
-      is_peak: i >= 3 && i <= 5,
+      bar_pct: Math.max(0, Math.round((shares[i]! / maxShare) * 100)),
+      is_peak: peakMonths ? peakMonths.has(i) : i >= 3 && i <= 5,
     };
   });
 }

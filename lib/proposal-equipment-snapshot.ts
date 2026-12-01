@@ -1,6 +1,7 @@
-import { calculateEquipmentEngineering, type EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
+import { calculateEquipmentEngineering, EQUIPMENT_ENGINE_VERSION, type EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
 import {
   BUILT_IN_EQUIPMENT_LIBRARY,
+  equipmentManufacturerKey,
   resolveInverterProfile,
   resolveModuleProfile,
   type EquipmentLibrary,
@@ -70,12 +71,23 @@ export function proposalEquipmentSnapshotMatchesBasis(
   snapshot: EquipmentEngineeringSnapshot,
   basis: ProposalEquipmentBasis
 ): boolean {
+  const matchesProfile = (
+    profile: { id: string; manufacturer: string; model: string },
+    selected: { catalogId?: string | null; manufacturer?: string | null; model?: string | null }
+  ) => {
+    if (selected.catalogId) return profile.id === selected.catalogId;
+    const manufacturer = equipmentManufacturerKey(selected.manufacturer);
+    const modelKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    return (!manufacturer || manufacturer === "unspecified" || equipmentManufacturerKey(profile.manufacturer) === manufacturer) &&
+      (!selected.model || modelKey(profile.model) === modelKey(selected.model));
+  };
   return (
+    snapshot.engineVersion === EQUIPMENT_ENGINE_VERSION &&
     (basis.moduleCountOverride == null || snapshot.moduleCount === basis.moduleCountOverride) &&
     snapshot.module.watt === basis.module.watt &&
     Math.abs(snapshot.targetAcKw - basis.targetAcKw) < 0.001 &&
-    (!basis.module.catalogId || snapshot.module.id === basis.module.catalogId) &&
-    (!basis.inverter.catalogId || snapshot.inverter.id === basis.inverter.catalogId) &&
+    matchesProfile(snapshot.module, basis.module) &&
+    matchesProfile(snapshot.inverter, basis.inverter) &&
     (!basis.inverter.phase || snapshot.inverter.phase === basis.inverter.phase)
   );
 }

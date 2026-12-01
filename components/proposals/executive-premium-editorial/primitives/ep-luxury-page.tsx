@@ -24,11 +24,12 @@ export function EpLuxuryPage({ children, className, cover = false, hideFooterBra
       ) : (
         <div className={cn("ep-gl-page-body", className)}>
           {children}
-          {showFooter ? (
+          {!cover && (
             <footer className="ep-gl-page-footer-brand">
-              <span>{footerBrand}</span>
+              {showFooter && <span>{footerBrand}</span>}
+              <span className="ep-gl-folio" aria-hidden />
             </footer>
-          ) : null}
+          )}
         </div>
       )}
     </section>

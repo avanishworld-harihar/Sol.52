@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const EQUIPMENT_ENGINE_VERSION = "1.2.0";
+export const EQUIPMENT_ENGINE_VERSION = "1.2.1";
 
 export const SQ_FT_PER_SQ_M = 10.7639;
 export const DEFAULT_ROOF_CLEARANCE_FACTOR = 1.2;
@@ -111,6 +111,30 @@ function round(value: number, digits = 2): number {
   return Math.round(value * factor) / factor;
 }
 
+export function calculateEquipmentRoofSpace(
+  module: Pick<PvModuleProfile, "widthMm" | "heightMm">,
+  moduleCount: number,
+  clearanceFactor = DEFAULT_ROOF_CLEARANCE_FACTOR
+) {
+  const { widthMm, heightMm } = module;
+  if (!widthMm || !heightMm || widthMm <= 0 || heightMm <= 0 || !Number.isSafeInteger(moduleCount) || moduleCount <= 0) {
+    return null;
+  }
+
+  const moduleAreaM2 = (widthMm * heightMm) / 1_000_000;
+  const arrayAreaSqFt = moduleAreaM2 * moduleCount * SQ_FT_PER_SQ_M;
+  const planningAreaM2 = moduleAreaM2 * moduleCount * clearanceFactor;
+  return {
+    widthMm,
+    heightMm,
+    moduleAreaM2,
+    arrayAreaSqFt,
+    planningAreaM2,
+    planningAreaSqFt: planningAreaM2 * SQ_FT_PER_SQ_M,
+    allowancePct: Math.round((clearanceFactor - 1) * 100),
+  };
+}
+
 type MpptInput = NonNullable<InverterProfile["mpptInputs"]>[number];
 
 function planScore(plan: number[][]): number {
@@ -182,7 +206,7 @@ export function calculateEquipmentEngineering(input: {
     Math.round(input.moduleCountOverride ?? Math.ceil((targetDcKw * 1_000) / moduleProfile.watt))
   );
   const actualDcKw = round((moduleCount * moduleProfile.watt) / 1_000, 3);
-  const dcAcRatio = round(actualDcKw / targetAcKw, 3);
+  const dcAcRatio = round(actualDcKw / inverter.ratedAcKw, 3);
   const minCellTempC = input.minCellTempC ?? 2;
   const maxCellTempC = input.maxCellTempC ?? 70;
 
@@ -263,14 +287,11 @@ export function calculateEquipmentEngineering(input: {
   const minStringSize = stringSizes.length ? Math.min(...stringSizes) : 0;
   const maxStringVocColdV = round(maxStringSize * moduleVocColdV, 1);
   const minStringVmpHotV = round(minStringSize * moduleVmpHotV, 1);
-  const moduleAreaM2 =
-    moduleProfile.widthMm && moduleProfile.heightMm
-      ? round((moduleProfile.widthMm * moduleProfile.heightMm) / 1_000_000, 3)
-      : 0;
   const roofClearanceFactor = DEFAULT_ROOF_CLEARANCE_FACTOR;
-  const requiredRoofAreaM2 =
-    moduleAreaM2 > 0 ? round(moduleCount * moduleAreaM2 * roofClearanceFactor, 1) : 0;
-  const requiredRoofAreaSqFt = round(requiredRoofAreaM2 * SQ_FT_PER_SQ_M, 0);
+  const roofSpace = calculateEquipmentRoofSpace(moduleProfile, moduleCount, roofClearanceFactor);
+  const moduleAreaM2 = round(roofSpace?.moduleAreaM2 ?? 0, 3);
+  const requiredRoofAreaM2 = round(roofSpace?.planningAreaM2 ?? 0, 1);
+  const requiredRoofAreaSqFt = round(roofSpace?.planningAreaSqFt ?? 0, 0);
 
   if (moduleProfile.verification !== "verified") {
     warnings.push("Module electrical values are an indicative design envelope; select a verified model datasheet.");

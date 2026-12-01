@@ -6,20 +6,34 @@ import {
   upsertDesignPanelCatalog,
 } from "@/lib/design-panel-catalog-store";
 import { mergePanelModuleCatalog, PANEL_MODULE_CATALOG } from "@/lib/panel-module-catalog";
+import { getEquipmentLibrary } from "@/lib/equipment-library-store";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
-    const record = await getDesignPanelCatalog();
+    const [record, library] = await Promise.all([getDesignPanelCatalog(), getEquipmentLibrary()]);
     const orgModules = record?.orgModules ?? [];
     const modules = mergePanelModuleCatalog(orgModules);
+    const verifiedModules = library.modules.flatMap((entry) =>
+      entry.verification === "verified" && entry.widthMm && entry.heightMm
+        ? [{
+            catalog_id: entry.id,
+            manufacturer: entry.manufacturer,
+            model: entry.model,
+            wattage: entry.watt,
+            width_mm: entry.widthMm,
+            height_mm: entry.heightMm,
+          }]
+        : []
+    );
     return NextResponse.json(
       {
         ok: true,
         data: {
           modules,
           orgModules,
+          verifiedModules,
           builtInCount: PANEL_MODULE_CATALOG.length,
           updatedAt: record?.updatedAt ?? null,
         },

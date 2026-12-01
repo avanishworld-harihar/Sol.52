@@ -11,6 +11,8 @@ import { resolvePresetId } from "@/lib/proposal-preset-engine";
 import { shouldShowPdfWatermark } from "@/lib/billing/entitlements";
 import { buildProposalData } from "@/lib/proposal-data";
 import { ATELIER_PROPOSAL_PRESET_ID } from "@/lib/atelier-proposal-lock";
+import { GOLDEN_PROPOSAL_PRESET_ID } from "@/lib/golden-proposal-lock";
+import { getGoldenSolarWeights } from "@/lib/executive-premium-editorial/golden-solar-weights";
 import { getEquipmentLibrary } from "@/lib/equipment-library-store";
 import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
 import { ProposalWatermarkShell } from "@/components/proposals/proposal-watermark-shell";
@@ -108,7 +110,7 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const showSurveyWorkflowSection = isLeadSurveyCompleteForProposal(surveyStatus);
   const billAuditBacked = isProposalBillAuditBacked(mergedInput);
 
-  if (presetId === ATELIER_PROPOSAL_PRESET_ID) {
+  if (presetId === ATELIER_PROPOSAL_PRESET_ID || presetId === GOLDEN_PROPOSAL_PRESET_ID) {
     const snapshot = mergedInput.equipmentEngineeringSnapshot;
     if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, getProposalEquipmentBasis(mergedInput, liveSummary))) {
       mergedInput = {
@@ -123,6 +125,9 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const data = buildProposalData(mergedInput, liveSummary, {
     generatedAt: proposal.generated_at,
   });
+  const goldenSolarWeights = presetId === GOLDEN_PROPOSAL_PRESET_ID && orgId && leadId
+    ? await getGoldenSolarWeights(orgId, leadId)
+    : undefined;
 
   return (
     <ProposalWatermarkShell enabled={showWatermark}>
@@ -135,6 +140,7 @@ export default async function PublicProposalPage({ params }: PageProps) {
         generatedAt={proposal.generated_at}
         installerLogoUrl={installerLogoUrl}
         siteImages={siteImages}
+        goldenSolarWeights={goldenSolarWeights}
         showSurveyWorkflowSection={showSurveyWorkflowSection}
         billAuditBacked={billAuditBacked}
         customerName={proposal.customer_name}

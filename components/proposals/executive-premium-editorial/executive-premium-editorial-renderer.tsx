@@ -5,6 +5,8 @@ import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposa
 import type { ProposalLang } from "@/lib/proposal-i18n";
 import { epGoldenCopy } from "@/lib/executive-premium-editorial/ep-golden-i18n";
 import { transformToEditorialModel } from "@/lib/executive-premium-editorial/transform-to-editorial-model";
+import { buildProposalEquipmentSnapshot } from "@/lib/proposal-equipment-snapshot";
+import type { EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
 import {
   PROPOSAL_BRANDING_UPDATED_EVENT,
   readProposalBrandingSettings,
@@ -19,7 +21,6 @@ import { EpBillPage } from "@/components/proposals/executive-premium-editorial/p
 import { EpRequirementPage } from "@/components/proposals/executive-premium-editorial/pages/ep-requirement-page";
 import { EpEconomicsPage } from "@/components/proposals/executive-premium-editorial/pages/ep-economics-page";
 import { EpGenerationForecastPage } from "@/components/proposals/executive-premium-editorial/pages/ep-generation-forecast-page";
-import { EpImpactPage } from "@/components/proposals/executive-premium-editorial/pages/ep-impact-page";
 import { EpBomPage } from "@/components/proposals/executive-premium-editorial/pages/ep-bom-page";
 import { EpEngineeringPage } from "@/components/proposals/executive-premium-editorial/pages/ep-engineering-page";
 import { EpExecutionPage } from "@/components/proposals/executive-premium-editorial/pages/ep-execution-page";
@@ -37,6 +38,8 @@ import {
 export type ExecutivePremiumEditorialRendererProps = {
   pptInput: PremiumProposalPptInput;
   summary: ProposalDeckSummary;
+  equipment?: EquipmentEngineeringSnapshot | null;
+  monthlySolarWeights?: number[];
 };
 
 /**
@@ -45,22 +48,24 @@ export type ExecutivePremiumEditorialRendererProps = {
 export function ExecutivePremiumEditorialRenderer({
   pptInput,
   summary,
+  equipment,
+  monthlySolarWeights,
 }: ExecutivePremiumEditorialRendererProps) {
   const [lang, setLang] = useState<ProposalLang>(summary.lang ?? "en");
   const copy = epGoldenCopy(lang);
-  const [brandingTick, setBrandingTick] = useState(0);
+  const [brandingSettings, setBrandingSettings] = useState<ReturnType<typeof readProposalBrandingSettings> | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
 
   useEffect(() => {
-    const bump = () => setBrandingTick((n) => n + 1);
-    window.addEventListener(PROPOSAL_BRANDING_UPDATED_EVENT, bump);
-    return () => window.removeEventListener(PROPOSAL_BRANDING_UPDATED_EVENT, bump);
+    const sync = () => setBrandingSettings(readProposalBrandingSettings());
+    sync();
+    window.addEventListener(PROPOSAL_BRANDING_UPDATED_EVENT, sync);
+    return () => window.removeEventListener(PROPOSAL_BRANDING_UPDATED_EVENT, sync);
   }, []);
 
   const pptForModel = useMemo(() => {
-    const settings =
-      typeof window !== "undefined" ? readProposalBrandingSettings() : null;
+    const settings = brandingSettings;
     const bank = resolveProposalBankDetails({
       pptBank: pptInput.bankDetails,
       settings,
@@ -101,11 +106,13 @@ export function ExecutivePremiumEditorialRenderer({
           }
         : pptInput.bankDetails,
     };
-  }, [pptInput, brandingTick]);
+  }, [pptInput, brandingSettings]);
 
+  const snapshot = useMemo(() => equipment ?? pptInput.equipmentEngineeringSnapshot ??
+    buildProposalEquipmentSnapshot(pptInput, summary), [equipment, pptInput, summary]);
   const model = useMemo(
-    () => transformToEditorialModel(pptForModel, summary, lang),
-    [pptForModel, summary, lang]
+    () => transformToEditorialModel(pptForModel, summary, lang, { equipment: snapshot, monthlySolarWeights }),
+    [pptForModel, summary, lang, snapshot, monthlySolarWeights]
   );
 
   const brandConfig = useMemo(
@@ -181,24 +188,25 @@ export function ExecutivePremiumEditorialRenderer({
                 location_line: model.location_line,
                 asset_profile_line: model.asset_profile_line,
               }}
-              showLogo={coverBrand.showLogo}
-              showName={coverBrand.showName}
+              annualUnits={summary.annualGen}
+              investment={summary.netCost}
+              showLogo
+              showName
               showTagline={coverBrand.showTagline}
             />
             {billAuditBacked ? (
               <EpBillPage data={model.bill} />
             ) : (
               <EpRequirementPage
-                systemKw={summary.systemKw}
-                coveragePct={summary.coverage}
-                assetProfileLine={model.asset_profile_line}
+                arrayKwp={snapshot.actualDcKw}
+                coveragePct={summary.annualUse > 0 ? summary.coverage : null}
+                inverterKw={snapshot.inverter.ratedAcKw}
                 annualGenKwh={summary.annualGen}
               />
             )}
+            <EpEngineeringPage data={model.engineering} />
             <EpEconomicsPage data={model.economics} />
             <EpGenerationForecastPage data={model.generation} />
-            <EpImpactPage data={model.impact} />
-            <EpEngineeringPage data={model.engineering} />
             <EpBomPage bomRows={model.architecture.bom_rows} />
             <EpWarrantyPage data={model.warranty} />
             <EpExecutionPage data={model.execution} />
