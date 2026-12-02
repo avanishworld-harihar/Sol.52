@@ -10,7 +10,6 @@ import { summarizeProposalDeck } from "@/lib/proposal-ppt";
 import { resolvePresetId } from "@/lib/proposal-preset-engine";
 import { shouldShowPdfWatermark } from "@/lib/billing/entitlements";
 import { buildProposalData } from "@/lib/proposal-data";
-import { ATELIER_PROPOSAL_PRESET_ID } from "@/lib/atelier-proposal-lock";
 import { GOLDEN_PROPOSAL_PRESET_ID } from "@/lib/golden-proposal-lock";
 import { getGoldenSolarWeights } from "@/lib/executive-premium-editorial/golden-solar-weights";
 import { getEquipmentLibrary } from "@/lib/equipment-library-store";
@@ -119,17 +118,14 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const showSurveyWorkflowSection = isLeadSurveyCompleteForProposal(surveyStatus);
   const billAuditBacked = isProposalBillAuditBacked(mergedInput);
 
-  if (presetId === ATELIER_PROPOSAL_PRESET_ID || presetId === GOLDEN_PROPOSAL_PRESET_ID ||
-      presetId === "residential_voltaic") {
-    const snapshot = mergedInput.equipmentEngineeringSnapshot;
-    if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, getProposalEquipmentBasis(mergedInput, liveSummary))) {
-      mergedInput = {
-        ...mergedInput,
-        equipmentEngineeringSnapshot: buildProposalEquipmentSnapshot(
-          mergedInput, liveSummary, await getEquipmentLibrary(), proposal.generated_at
-        ),
-      };
-    }
+  const snapshot = mergedInput.equipmentEngineeringSnapshot;
+  if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, getProposalEquipmentBasis(mergedInput, liveSummary))) {
+    mergedInput = {
+      ...mergedInput,
+      equipmentEngineeringSnapshot: buildProposalEquipmentSnapshot(
+        mergedInput, liveSummary, await getEquipmentLibrary(), proposal.generated_at
+      ),
+    };
   }
 
   const data = buildProposalData(mergedInput, liveSummary, {

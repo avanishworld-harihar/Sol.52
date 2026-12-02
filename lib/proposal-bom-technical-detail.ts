@@ -1,6 +1,7 @@
 import type { DeckBomItem } from "@/lib/proposal-deck-helpers";
 import { computeResidentialEngineeringMetrics } from "@/lib/proposal-engineering-metrics";
 import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposal-ppt";
+import { describeProposalInverter, describeProposalSiteInputs, describeProposalStrings } from "@/lib/proposal-electrical-display";
 
 export type EnrichedBomRow = DeckBomItem & {
   technicalPoints: string[];
@@ -61,17 +62,11 @@ function technicalPointsForSlot(
   }
 
   if (item.slot === 2) {
+    const design = pptInput?.equipmentEngineeringSnapshot ?? undefined;
     const points = [
-      isHi
-        ? `${summary.inverterKw ?? summary.systemKw} kW ऑन-ग्रिड स्ट्रिंग इन्वर्टर · ड्यूल MPPT`
-        : `${summary.inverterKw ?? summary.systemKw} kW on-grid string inverter · dual MPPT`,
-      isHi
-        ? "≥97.5% अधिकतम दक्षता · IP65 आउटडोर एनक्लोज़र"
-        : "≥97.5% max efficiency · IP65 outdoor enclosure",
-      isHi
-        ? "ग्रिड-टाई सिंक · एंटी-आइलैंडिंग · IEC 62109"
-        : "Grid-tie sync · anti-islanding · IEC 62109",
+      describeProposalInverter(design, summary.inverterKw ?? summary.systemKw, isHi),
     ];
+    if (design) points.push(describeProposalStrings(design, isHi), describeProposalSiteInputs(design, isHi));
     if (layout?.inverterLocation) {
       points.push(
         isHi ? `स्थान: ${layout.inverterLocation}` : `Location: ${layout.inverterLocation}`

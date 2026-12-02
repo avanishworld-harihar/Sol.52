@@ -4,6 +4,7 @@
  */
 
 import type { ProposalData } from "@/lib/proposal-data";
+import { describeProposalStrings } from "@/lib/proposal-electrical-display";
 import type { ZenithLang } from "./zenith-copy";
 
 export type ZenithEngRow = { label: string; value: string; hint?: string };
@@ -79,9 +80,6 @@ export function buildZenithEngineeringModel(
   const yieldKwh = specificYieldKwhPerKwp(annualGen, acKw);
   const prPct =
     yieldKwh > 0 ? Math.min(82, Math.max(72, Math.round((yieldKwh / 1700) * 100))) : 75;
-  const stringCount =
-    sharedEquipment?.stringCount ??
-    (panelCount > 0 ? Math.max(1, Math.ceil(panelCount / 12)) : acKw > 0 ? 2 : 0);
   const inverterSpec = inverterItem?.spec?.trim() || (acKw > 0 ? `${acKw} kW grid-tie` : "—");
 
   const headlineMetrics: ZenithEngRow[] =
@@ -137,12 +135,7 @@ export function buildZenithEngineeringModel(
     },
     {
       label: hi ? "स्ट्रिंगिंग" : "Stringing",
-      value:
-        stringCount > 0 && panelCount > 0
-          ? hi
-            ? `${stringCount} स्ट्रिंग · ${sharedEquipment?.stringSizes.join("+") || "MPPT-अनुकूल"}`
-            : `${stringCount} strings · ${sharedEquipment?.stringSizes.join("+") || "MPPT-balanced"}`
-          : "—",
+      value: describeProposalStrings(sharedEquipment, hi),
     },
     {
       label: hi ? "छाया & सफाई" : "Shade & soiling",

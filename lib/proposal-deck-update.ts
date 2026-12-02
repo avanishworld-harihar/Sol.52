@@ -170,21 +170,19 @@ export async function updateProposalDeckFromBody(
 
   let pptInput = await buildPptInputFromBody(payload, proposal.ppt_input);
   const presetId = payload.presetId ?? proposal.preset_id;
-  const refreshEquipment = presetId === ATELIER_PROPOSAL_PRESET_ID ||
+  const validateExistingEngineering = presetId === ATELIER_PROPOSAL_PRESET_ID ||
     presetId === GOLDEN_PROPOSAL_PRESET_ID || presetId === "residential_voltaic";
-  if (refreshEquipment) {
-    const summary = summarizeProposalDeck(pptInput);
-    const basis = getProposalEquipmentBasis(pptInput, summary);
-    const previousBasis = getProposalEquipmentBasis(proposal.ppt_input, summarizeProposalDeck(proposal.ppt_input));
-    const snapshot = pptInput.equipmentEngineeringSnapshot;
-    if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, basis) ||
-      JSON.stringify(basis) !== JSON.stringify(previousBasis)) {
-      const refreshed = buildProposalEquipmentSnapshot(pptInput, summary, await getEquipmentLibrary());
-      if (refreshed.status === "invalid") {
-        return { ok: false, error: refreshed.errors.join(" "), code: "equipment_engineering_invalid" };
-      }
-      pptInput = { ...pptInput, equipmentEngineeringSnapshot: refreshed };
+  const summary = summarizeProposalDeck(pptInput);
+  const basis = getProposalEquipmentBasis(pptInput, summary);
+  const previousBasis = getProposalEquipmentBasis(proposal.ppt_input, summarizeProposalDeck(proposal.ppt_input));
+  const basisChanged = JSON.stringify(basis) !== JSON.stringify(previousBasis);
+  const snapshot = pptInput.equipmentEngineeringSnapshot;
+  if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, basis) || basisChanged) {
+    const refreshed = buildProposalEquipmentSnapshot(pptInput, summary, await getEquipmentLibrary());
+    if (refreshed.status === "invalid" && (basisChanged || validateExistingEngineering)) {
+      return { ok: false, error: refreshed.errors.join(" "), code: "equipment_engineering_invalid" };
     }
+    pptInput = { ...pptInput, equipmentEngineeringSnapshot: refreshed };
   }
   const resCfg =
     parseResidentialConfig(pptInput.residentialConfig) ??
@@ -219,7 +217,7 @@ export async function updateProposalDeckFromBody(
 
   const ok = await persistMergedProposalDeck(proposalId, mergedPpt, {
     leadId,
-    presetId: refreshEquipment || proposal.preset_id === ATELIER_PROPOSAL_PRESET_ID ||
+    presetId: validateExistingEngineering || proposal.preset_id === ATELIER_PROPOSAL_PRESET_ID ||
       proposal.preset_id === GOLDEN_PROPOSAL_PRESET_ID ||
       proposal.preset_id === "residential_voltaic" ? payload.presetId : undefined,
   });

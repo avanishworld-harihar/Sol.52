@@ -1,4 +1,5 @@
 import type { getVoltaicCopy } from "./voltaic-copy";
+import { describeProposalSiteInputs } from "@/lib/proposal-electrical-display";
 import type { VoltaicEngineeringModel, VoltaicLang } from "./voltaic-live";
 import { VoltaicCaption } from "./voltaic-sheet";
 import styles from "./voltaic.module.css";
@@ -74,6 +75,7 @@ export function VoltaicStringDetails({ eng, copy, lang }: Props) {
         "Panels wired in series form a string. Cold raises open-circuit voltage and heat lowers operating voltage. The inverter's MPPT inputs must accept both the voltage range and current.",
         "सीरीज़ में जुड़े पैनलों से स्ट्रिंग बनती है। ठंड में ओपन-सर्किट वोल्टेज बढ़ता है और गर्मी में ऑपरेटिंग वोल्टेज घटता है। दोनों वोल्टेज और करंट MPPT की सीमा में होने चाहिए।"
       )} {equipment.module.vmpTempCoeffPctC == null && t("Hot Vmp uses an estimated temperature coefficient.", "गर्म Vmp के लिए अनुमानित तापमान गुणांक है।")}</p>
+      <p className={styles.pageNote}>{describeProposalSiteInputs(equipment, lang === "hi")}</p>
     </>
   );
 }

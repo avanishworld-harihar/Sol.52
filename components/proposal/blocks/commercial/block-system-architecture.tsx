@@ -15,6 +15,7 @@
 import { motion } from "framer-motion";
 import { ArrowRight, Cpu, Shield, Wifi } from "lucide-react";
 import type { CommercialCtx } from "@/components/proposal/commercial-proposal-view";
+import { describeProposalInverter, describeProposalStrings } from "@/lib/proposal-electrical-display";
 import {
   commercialEarthingElectrodeCount,
   commercialInverterQuantity,
@@ -55,10 +56,12 @@ export function BlockSystemArchitecture({ ctx }: Props) {
   const panelSpecLabel = equipment
     ? `${equipment.module.manufacturer} ${equipment.module.model} · ${panelWatt} Wp`
     : fallbackPanel.panelSpecLabel;
-  const stringsCount = equipment?.stringCount ?? Math.ceil(moduleCount / 14);
   const inverterCapacityKw = summary.inverterKw ?? summary.systemKw;
   const inverterQty = commercialInverterQuantity(inverterCapacityKw);
   const inverterUnitKw = commercialInverterUnitKw(inverterCapacityKw);
+  const singleInverterDesign = inverterQty === 1 ? equipment ?? undefined : undefined;
+  const stringPlan = inverterQty === 1 ? describeProposalStrings(singleInverterDesign, isHi)
+    : isHi ? "हर इन्वर्टर का स्ट्रिंग प्लान पुष्टि के बाद" : "String plan per inverter pending";
   const earthingCount = commercialEarthingElectrodeCount(summary.systemKw);
 
   const archNodes: ArchNode[] = [
@@ -67,7 +70,7 @@ export function BlockSystemArchitecture({ ctx }: Props) {
       label: isHi ? "सौर पैनल" : "PV Array",
       sub: isHi
         ? `${moduleCount} पैनल × ${panelWatt} Wp`
-        : `${moduleCount} × ${panelWatt} Wp · ${stringsCount} strings`,
+        : `${moduleCount} × ${panelWatt} Wp`,
       color: "sky",
     },
     {
@@ -75,7 +78,7 @@ export function BlockSystemArchitecture({ ctx }: Props) {
       label: isHi ? "इन्वर्टर" : "String Inverter",
       sub: isHi
         ? `${inverterQty} × ${inverterUnitKw} kW · Grid-tie`
-        : `${inverterQty} × ${inverterUnitKw} kW · DC/AC ${dcAcRatio} · IP65`,
+        : `${inverterQty} × ${inverterUnitKw} kW · DC/AC ${dcAcRatio}`,
       color: "violet",
     },
     {
@@ -108,7 +111,7 @@ export function BlockSystemArchitecture({ ctx }: Props) {
     },
     {
       component: isHi ? "स्ट्रिंग इन्वर्टर" : "String Inverter",
-      spec: `${inverterUnitKw} kW Grid-Tie, IP65`,
+      spec: describeProposalInverter(singleInverterDesign, inverterUnitKw, isHi),
       brand: equipment?.inverter.manufacturer || summary.brands.inverter || "IEC-62109 certified",
       qty: `${inverterQty} nos`,
       warranty: "5 yr standard",
@@ -162,6 +165,7 @@ export function BlockSystemArchitecture({ ctx }: Props) {
         <p className="mb-4 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">
           {isHi ? "सिस्टम ब्लॉक डायग्राम" : "System Block Diagram (Simplified SLD)"}
         </p>
+        <p className="mb-4 text-xs text-slate-600">{stringPlan}</p>
         <div className="flex flex-wrap items-center justify-start gap-1">
           {archNodes.map((node, i) => {
             const c = colorMap[node.color];

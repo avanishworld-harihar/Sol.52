@@ -21,19 +21,29 @@ function withBuiltInDefaults(library: EquipmentLibrary): EquipmentLibrary {
   library.modules.forEach((entry) => {
     const builtIn = modules.get(entry.id);
     if (!builtIn || entry.verification === "verified" || entry.revision >= builtIn.revision) {
-      modules.set(entry.id, entry);
+      modules.set(entry.id, {
+        ...entry,
+        iscTempCoeffPctC: entry.iscTempCoeffPctC ??
+          (entry.source.url === builtIn?.source.url ? builtIn?.iscTempCoeffPctC : undefined),
+      });
     }
   });
   library.inverters.forEach((entry) => {
+    if (entry.source.kind === "design_envelope") return;
     const builtIn = inverters.get(entry.id);
-    if (!builtIn || entry.verification === "verified" || entry.revision >= builtIn.revision) {
+    if (!builtIn || entry.revision > builtIn.revision ||
+        (entry.revision === builtIn.revision && entry.verification === "verified")) {
       inverters.set(entry.id, entry);
     }
   });
   return equipmentLibrarySchema.parse({
     ...library,
+    revision: Math.max(library.revision, BUILT_IN_EQUIPMENT_LIBRARY.revision),
     modules: [...modules.values()],
     inverters: [...inverters.values()],
+    pendingInverters: [...new Map(
+      [...library.pendingInverters, ...BUILT_IN_EQUIPMENT_LIBRARY.pendingInverters].map((entry) => [entry.model, entry])
+    ).values()],
   });
 }
 

@@ -54,6 +54,7 @@ export type VoltaicStringDesign = {
   moduleVmpV: number;
   moduleIscA: number;
   moduleImpA: number;
+  designStringOperatingA: number;
   moduleVocTempCoeff: number;
   moduleCells?: string;
   moduleEfficiencyPct?: number;
@@ -85,6 +86,7 @@ function voltaicDesignFromSharedEquipment(snapshot: EquipmentSnapshot): VoltaicS
     moduleVmpV: snapshot.module.vmpV,
     moduleIscA: snapshot.module.iscA,
     moduleImpA: snapshot.module.impA,
+    designStringOperatingA: snapshot.site?.designStringOperatingA ?? snapshot.module.impA,
     moduleVocTempCoeff: snapshot.module.vocTempCoeffPctC,
     moduleCells: snapshot.module.cells,
     moduleEfficiencyPct: snapshot.module.efficiencyPct,
@@ -135,7 +137,7 @@ function nominalAcCurrent(kw: number, volts: number, threePhase: boolean) {
 
 function voltaicCableSchedule(design: VoltaicStringDesign, acCurrentA: number, threePhase: boolean, isHi: boolean): VoltaicCableRun[] {
   const t = (en: string, hi: string) => isHi ? hi : en;
-  const dcCurrent = design.stringCount > 0 ? design.moduleImpA : undefined;
+  const dcCurrent = design.stringCount > 0 ? design.designStringOperatingA : undefined;
   const acCores = threePhase ? "4C + PE" : "2C + PE";
   return [
     { ref: "DC-1", from: t("PV array", "पीवी ऐरे"), to: "DCDB", cores: "2 × 1C", currentA: dcCurrent },
@@ -658,7 +660,7 @@ export function buildVoltaicEngineering(
   const dcSqMm = layout?.cableDcSqMm;
   const dcVoltageDropPct = layout?.voltageDropDcPct ?? (
     dcRunM != null && dcRunM > 0 && dcSqMm != null && dcSqMm > 0 && design.stringVmpHotV > 0
-      ? Math.round(10000 * 2 * COPPER_RESISTIVITY * dcRunM * design.moduleImpA / (dcSqMm * design.stringVmpHotV)) / 100
+      ? Math.round(10000 * 2 * COPPER_RESISTIVITY * dcRunM * design.designStringOperatingA / (dcSqMm * design.stringVmpHotV)) / 100
       : undefined
   );
   const mounting = pptInput?.residentialTechnicalSpecs?.mounting;

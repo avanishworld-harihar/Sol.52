@@ -6,14 +6,13 @@
  */
 
 import type { ProposalData } from "@/lib/proposal-data";
+import { describeProposalInverter, describeProposalSiteInputs, describeProposalStrings } from "@/lib/proposal-electrical-display";
 import {
   QUANTUM_PANEL_WATT,
   QUANTUM_SPECIFIC_YIELD,
   quantumDcAcRatio,
   quantumDcKwp,
   quantumModuleCount,
-  quantumStringLabel,
-  quantumStringSizes,
 } from "./quantum-brand";
 import { QuantumAtmosphere } from "./QuantumAtmosphere";
 import {
@@ -34,7 +33,6 @@ export type QuantumTelemetryProps = {
 const LOCK_AC_KW = 3;
 const LOCK_DC_KWP = 3.48;
 const LOCK_DC_AC = 1.16;
-const SQFT_PER_PANEL = 24;
 
 const ARCH_ICONS = [IconPv, IconDcdb, IconInv, IconAcdb, IconMeter] as const;
 const ARCH_CODES = ["PV", "DCDB", "INV", "ACDB", "GRID"] as const;
@@ -55,18 +53,18 @@ function FlowArrow() {
 }
 
 export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
-  const { copy } = useQuantumLang();
+  const { copy, isHi } = useQuantumLang();
   const systemKw = Number(data.meta.systemKw) || LOCK_AC_KW;
-  const inverterKw = data.meta.inverterKw ?? systemKw;
-  const splitCapacity = Math.abs(inverterKw - systemKw) > 0.01;
-  const moduleCount = ((splitCapacity ? data.engineering.equipment?.moduleCount : undefined) ?? quantumModuleCount(systemKw)) || 6;
-  const moduleWatt = (splitCapacity ? data.engineering.equipment?.module.watt : undefined) ?? QUANTUM_PANEL_WATT;
+  const equipment = data.engineering.equipment;
+  const inverterKw = equipment?.inverter.ratedAcKw ?? data.meta.inverterKw ?? systemKw;
+  const moduleCount = (equipment?.moduleCount ?? quantumModuleCount(systemKw)) || 6;
+  const moduleWatt = equipment?.module.watt ?? QUANTUM_PANEL_WATT;
   const dcKwp =
-    (splitCapacity ? data.engineering.equipment?.actualDcKw : undefined) ?? (systemKw === LOCK_AC_KW
+    equipment?.actualDcKw ?? (systemKw === LOCK_AC_KW
       ? LOCK_DC_KWP
       : quantumDcKwp(moduleCount) || LOCK_DC_KWP);
   const dcAc =
-    (splitCapacity ? data.engineering.equipment?.dcAcRatio : undefined) ?? (systemKw === LOCK_AC_KW
+    equipment?.dcAcRatio ?? (systemKw === LOCK_AC_KW
       ? LOCK_DC_AC
       : Number(quantumDcAcRatio(dcKwp, inverterKw).toFixed(2)) || LOCK_DC_AC);
 
@@ -75,9 +73,8 @@ export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
     data.engineering.cityLabel?.trim() ||
     data.meta.locationLine?.split(",")[0]?.trim() ||
     "Satna";
-  const roofSqft = Math.round(moduleCount * SQFT_PER_PANEL);
-  const stringSizes = quantumStringSizes(moduleCount);
-  const stringLabel = quantumStringLabel(stringSizes);
+  const roofSqft = equipment?.requiredRoofAreaSqFt;
+  const stringLabel = describeProposalStrings(equipment, isHi);
   const annualUnits =
     data.closing.annualUnits > 0
       ? data.closing.annualUnits
@@ -121,7 +118,7 @@ export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
               dcKwp={dcKwp}
               tilt={tilt}
               panelWatt={moduleWatt}
-              stringLabel={stringLabel}
+              stringLabel={equipment?.stringCount ? `${equipment.stringCount} ${isHi ? "स्ट्रिंग" : "strings"}` : "—"}
             />
           </div>
 
@@ -135,17 +132,18 @@ export function QuantumTelemetry({ data }: QuantumTelemetryProps) {
               </div>
               <div className={styles.engMetricRow}>
                 <span>{copy.eng.roofArea}</span>
-                <strong>~{roofSqft} sq ft</strong>
+                <strong>{roofSqft ? `~${roofSqft} sq ft` : "—"}</strong>
                 <small>
-                  {copy.eng.roofAreaNote(moduleCount, SQFT_PER_PANEL)}
+                  {isHi ? "पैनल माप और सर्विस स्पेस से प्लानिंग अनुमान।" : "Planning estimate from module size and service clearance."}
                 </small>
               </div>
               <div className={styles.engMetricRow}>
                 <span>{copy.eng.stringLayout}</span>
                 <strong>
-                  {stringLabel} @ {moduleWatt} Wp
+                  {stringLabel}
                 </strong>
-                <small>{copy.eng.stringNote}</small>
+                <small>{describeProposalInverter(equipment, inverterKw, isHi)}</small>
+                {equipment && <small>{describeProposalSiteInputs(equipment, isHi)}</small>}
               </div>
               <div className={styles.engMetricRow}>
                 <span>{copy.eng.yearlyOutput}</span>

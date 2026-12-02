@@ -1,9 +1,20 @@
 import { z } from "zod";
 
-export const EQUIPMENT_ENGINE_VERSION = "1.2.1";
+export const EQUIPMENT_ENGINE_VERSION = "1.4.0";
 
 export const SQ_FT_PER_SQ_M = 10.7639;
 export const DEFAULT_ROOF_CLEARANCE_FACTOR = 1.2;
+export const DEFAULT_DESIGN_CELL_TEMPERATURES = { minC: 2, maxC: 70 } as const;
+const SHORT_CIRCUIT_DESIGN_FACTOR = 1.25;
+
+export const siteEngineeringInputsSchema = z.object({
+  minCellTempC: z.number().min(-80).max(25).optional(),
+  maxCellTempC: z.number().min(26).max(125).optional(),
+  rearCurrentGainPct: z.number().min(0).max(100).optional(),
+  usableRoofAreaSqFt: z.number().positive().max(10_000_000).optional(),
+});
+
+export type SiteEngineeringInputs = z.infer<typeof siteEngineeringInputsSchema>;
 
 const sourceMetaSchema = z.object({
   url: z.string().url().optional(),
@@ -23,6 +34,7 @@ export const pvModuleProfileSchema = z.object({
   iscA: z.number().positive().max(100),
   impA: z.number().positive().max(100),
   vocTempCoeffPctC: z.number().min(-2).max(0),
+  iscTempCoeffPctC: z.number().min(-2).max(2).optional(),
   pmaxTempCoeffPctC: z.number().min(-2).max(0).optional(),
   vmpTempCoeffPctC: z.number().min(-2).max(0).optional(),
   maxSystemVoltageV: z.number().positive().max(2_000),
@@ -46,11 +58,15 @@ export const inverterProfileSchema = z.object({
   model: z.string().min(1).max(160),
   ratedAcKw: z.number().positive().max(20_000),
   phase: z.enum(["single_phase", "three_phase"]),
+  application: z.enum(["grid_tie", "hybrid"]).optional(),
+  gridConnectionVoltageV: z.number().positive().max(2_000).optional(),
   maxPvPowerKw: z.number().positive().max(30_000).optional(),
   maxDcVoltageV: z.number().positive().max(2_000),
   startupVoltageV: z.number().positive().max(2_000),
   mpptMinV: z.number().positive().max(2_000),
   mpptMaxV: z.number().positive().max(2_000),
+  fullPowerMpptMinV: z.number().positive().max(2_000).optional(),
+  fullPowerMpptMaxV: z.number().positive().max(2_000).optional(),
   mpptCount: z.number().int().min(1).max(100),
   stringsPerMppt: z.number().int().min(1).max(20),
   maxInputCurrentPerMpptA: z.number().positive().max(1_000),
@@ -60,6 +76,7 @@ export const inverterProfileSchema = z.object({
     maxInputCurrentA: z.number().positive().max(1_000),
     maxShortCircuitCurrentA: z.number().positive().max(2_000),
     maxInputCurrentPerStringA: z.number().positive().max(1_000).optional(),
+    maxPvPowerKw: z.number().positive().max(30_000).optional(),
   })).min(1).max(100).optional(),
   maxDcAcRatio: z.number().min(1).max(3).optional(),
   datasheetDetails: z.object({
@@ -84,9 +101,16 @@ export const inverterProfileSchema = z.object({
 export type PvModuleProfile = z.infer<typeof pvModuleProfileSchema>;
 export type InverterProfile = z.infer<typeof inverterProfileSchema>;
 
+/** Default phase policy for the app's India grid-tie proposals, independent of the customer's existing meter. */
+export function proposalInverterPhase(ratedAcKw: number, preferredPhase?: InverterProfile["phase"]) {
+  return ratedAcKw > 5 ? "three_phase" as const : preferredPhase;
+}
+
 export type EquipmentEngineeringSnapshot = {
   engineVersion: string;
   calculatedAt: string;
+  proposalBasisKey?: string;
+  connectionPhaseUpgradeRequired?: boolean;
   status: "verified" | "indicative" | "invalid";
   module: PvModuleProfile;
   inverter: InverterProfile;
@@ -102,6 +126,14 @@ export type EquipmentEngineeringSnapshot = {
   mpptAllocation: number[][];
   mpptAssignments: { mppt: number; stringSizes: number[] }[];
   designCellTemperatures?: { minC: number; maxC: number };
+  site?: {
+    inputs: SiteEngineeringInputs;
+    temperaturesFromSite: boolean;
+    rearCurrentConfirmationPending: boolean;
+    designStringOperatingA: number;
+    designStringShortCircuitA: number;
+    roofAreaCheck: "pending" | "fits_estimate" | "below_estimate";
+  };
   moduleVocColdV: number;
   moduleVmpColdV: number;
   moduleVmpHotV: number;
@@ -161,7 +193,8 @@ function allocateMppts(
   maxModulesPerString: number,
   inputs: MpptInput[],
   moduleImpA: number,
-  designIscA: number
+  designIscA: number,
+  moduleWatt: number
 ): { allocation: number[][]; usableStrings: number[] } {
   const usableStrings = inputs.map((input) => Math.min(
     input.strings,
@@ -169,6 +202,9 @@ function allocateMppts(
     Math.floor(input.maxShortCircuitCurrentA / designIscA),
     input.maxInputCurrentPerStringA != null && moduleImpA > input.maxInputCurrentPerStringA ? 0 : input.strings
   ));
+  if (moduleCount > maxModulesPerString * usableStrings.reduce((sum, count) => sum + count, 0)) {
+    return { allocation: [], usableStrings };
+  }
   // Parallel strings on one MPPT must have the same module count. This bounded
   // search also respects each MPPT's own connector and current limits.
   let plans = new Map<number, number[][]>([[0, []]]);
@@ -177,7 +213,11 @@ function allocateMppts(
     for (const [used, plan] of plans) {
       if (!next.has(used)) next.set(used, [...plan, []]);
       for (let parallel = 1; parallel <= usableStrings[index]; parallel += 1) {
-        for (let size = maxModulesPerString; size >= minModulesPerString; size -= 1) {
+        const inputPower = inputs[index].maxPvPowerKw;
+        const maxSize = inputPower == null
+          ? maxModulesPerString
+          : Math.min(maxModulesPerString, Math.floor(inputPower * 1_000 / (parallel * moduleWatt)));
+        for (let size = maxSize; size >= minModulesPerString; size -= 1) {
           const total = used + parallel * size;
           if (total > moduleCount) continue;
           const candidate = [...plan, Array(parallel).fill(size)];
@@ -204,6 +244,7 @@ export function calculateEquipmentEngineering(input: {
   inverter: InverterProfile;
   minCellTempC?: number;
   maxCellTempC?: number;
+  siteInputs?: SiteEngineeringInputs;
   calculatedAt?: string;
 }): EquipmentEngineeringSnapshot {
   const moduleProfile = pvModuleProfileSchema.parse(input.module);
@@ -219,24 +260,20 @@ export function calculateEquipmentEngineering(input: {
   );
   const actualDcKw = round((moduleCount * moduleProfile.watt) / 1_000, 3);
   const dcAcRatio = round(actualDcKw / inverter.ratedAcKw, 3);
-  const minCellTempC = input.minCellTempC ?? 2;
-  const maxCellTempC = input.maxCellTempC ?? 70;
+  const siteInputs = siteEngineeringInputsSchema.parse(input.siteInputs ?? {});
+  const minCellTempC = siteInputs.minCellTempC ?? input.minCellTempC ?? DEFAULT_DESIGN_CELL_TEMPERATURES.minC;
+  const maxCellTempC = siteInputs.maxCellTempC ?? input.maxCellTempC ?? DEFAULT_DESIGN_CELL_TEMPERATURES.maxC;
+  const temperaturesFromSite = (siteInputs.minCellTempC ?? input.minCellTempC) != null &&
+    (siteInputs.maxCellTempC ?? input.maxCellTempC) != null;
+  const rearCurrentConfirmationPending = /bifacial/i.test(moduleProfile.technology ?? "") && siteInputs.rearCurrentGainPct == null;
 
-  const moduleVocColdV = round(
+  const moduleVocColdV =
     moduleProfile.vocV *
-      (1 + (moduleProfile.vocTempCoeffPctC / 100) * (minCellTempC - 25)),
-    2
-  );
+      (1 + (moduleProfile.vocTempCoeffPctC / 100) * (minCellTempC - 25));
   const vmpCoeff = moduleProfile.pmaxTempCoeffPctC ?? moduleProfile.vocTempCoeffPctC;
   const vmpTemperatureCoeff = moduleProfile.vmpTempCoeffPctC ?? vmpCoeff;
-  const moduleVmpColdV = round(
-    moduleProfile.vmpV * (1 + (vmpTemperatureCoeff / 100) * (minCellTempC - 25)),
-    2
-  );
-  const moduleVmpHotV = round(
-    moduleProfile.vmpV * (1 + (vmpTemperatureCoeff / 100) * (maxCellTempC - 25)),
-    2
-  );
+  const moduleVmpColdV = moduleProfile.vmpV * (1 + (vmpTemperatureCoeff / 100) * (minCellTempC - 25));
+  const moduleVmpHotV = moduleProfile.vmpV * (1 + (vmpTemperatureCoeff / 100) * (maxCellTempC - 25));
 
   const maxModulesByDcVoltage = Math.floor(
     Math.min(inverter.maxDcVoltageV, moduleProfile.maxSystemVoltageV) * 0.98 / moduleVocColdV
@@ -255,10 +292,19 @@ export function calculateEquipmentEngineering(input: {
       }));
   const errors: string[] = [];
   const warnings: string[] = [];
+  if (proposalInverterPhase(inverter.ratedAcKw) === "three_phase" && inverter.phase !== "three_phase") {
+    errors.push("This proposal requires a three-phase inverter for an AC rating above 5 kW.");
+  }
 
-  const designIscA = moduleProfile.iscA * 1.25;
+  const currentFactor = 1 + (siteInputs.rearCurrentGainPct ?? 0) / 100;
+  const designImpA = moduleProfile.impA * currentFactor;
+  const iscTempCoeff = moduleProfile.iscTempCoeffPctC ?? 0;
+  const iscTemperatureFactor = 1 + Math.max(0,
+    iscTempCoeff * (minCellTempC - 25), iscTempCoeff * (maxCellTempC - 25)
+  ) / 100;
+  const designIscA = moduleProfile.iscA * currentFactor * iscTemperatureFactor * SHORT_CIRCUIT_DESIGN_FACTOR;
   const { allocation: fullAllocation, usableStrings } = minModulesPerString <= maxModulesPerString
-    ? allocateMppts(moduleCount, minModulesPerString, maxModulesPerString, mpptInputs, moduleProfile.impA, designIscA)
+    ? allocateMppts(moduleCount, minModulesPerString, maxModulesPerString, mpptInputs, designImpA, designIscA, moduleProfile.watt)
     : { allocation: [] as number[][], usableStrings: [] as number[] };
   const mpptAllocation = fullAllocation.filter((rows) => rows.length > 0);
   const mpptAssignments = fullAllocation.flatMap((rows, index) =>
@@ -269,11 +315,15 @@ export function calculateEquipmentEngineering(input: {
   if (minModulesPerString > maxModulesPerString) {
     errors.push(`Module voltage needs at least ${minModulesPerString} modules/string for inverter start and MPPT operation, but cold-voltage limits allow at most ${maxModulesPerString}. Select a compatible module or inverter.`);
   } else if (stringSizes.length === 0) {
-    const maxUsableModules = maxModulesPerString * usableStrings.reduce((sum, count) => sum + count, 0);
+    const maxUsableModules = usableStrings.reduce((sum, count, index) => {
+      const power = mpptInputs[index].maxPvPowerKw;
+      const maxModules = maxModulesPerString * count;
+      return sum + (power == null ? maxModules : Math.min(maxModules, Math.floor(power * 1_000 / moduleProfile.watt)));
+    }, 0);
     const currentBlock = mpptInputs.flatMap((input, index) => {
       const reasons = [] as string[];
-      if (moduleProfile.impA > input.maxInputCurrentA) reasons.push(`Imp ${moduleProfile.impA} A > ${input.maxInputCurrentA} A input-current limit`);
-      if (input.maxInputCurrentPerStringA != null && moduleProfile.impA > input.maxInputCurrentPerStringA) reasons.push(`Imp ${moduleProfile.impA} A > ${input.maxInputCurrentPerStringA} A string-connector limit`);
+      if (designImpA > input.maxInputCurrentA) reasons.push(`design Imp ${round(designImpA)} A > ${input.maxInputCurrentA} A input-current limit`);
+      if (input.maxInputCurrentPerStringA != null && designImpA > input.maxInputCurrentPerStringA) reasons.push(`design Imp ${round(designImpA)} A > ${input.maxInputCurrentPerStringA} A string-connector limit`);
       if (designIscA > input.maxShortCircuitCurrentA) reasons.push(`design Isc ${round(designIscA)} A > ${input.maxShortCircuitCurrentA} A short-circuit limit`);
       return reasons.length ? [`MPPT ${index + 1}: ${reasons.join(", ")}`] : [];
     });
@@ -283,11 +333,8 @@ export function calculateEquipmentEngineering(input: {
   }
 
   const maxParallelStringsPerMppt = Math.max(0, ...mpptAllocation.map((rows) => rows.length));
-  const maxInputCurrentPerMpptA = round(maxParallelStringsPerMppt * moduleProfile.impA, 2);
-  const maxShortCircuitCurrentPerMpptA = round(
-    maxParallelStringsPerMppt * moduleProfile.iscA * 1.25,
-    2
-  );
+  const maxInputCurrentPerMpptA = round(maxParallelStringsPerMppt * designImpA, 2);
+  const maxShortCircuitCurrentPerMpptA = round(maxParallelStringsPerMppt * designIscA, 2);
   if (inverter.maxPvPowerKw != null && actualDcKw > inverter.maxPvPowerKw) {
     errors.push("Actual DC array capacity exceeds the inverter maximum PV input power.");
   }
@@ -304,7 +351,14 @@ export function calculateEquipmentEngineering(input: {
   const moduleAreaM2 = round(roofSpace?.moduleAreaM2 ?? 0, 3);
   const requiredRoofAreaM2 = round(roofSpace?.planningAreaM2 ?? 0, 1);
   const requiredRoofAreaSqFt = round(roofSpace?.planningAreaSqFt ?? 0, 0);
+  const surveyedArea = siteInputs.usableRoofAreaSqFt;
+  const roofAreaCheck = surveyedArea == null || !roofSpace || moduleProfile.verification !== "verified"
+    ? "pending"
+    : surveyedArea >= roofSpace.planningAreaSqFt ? "fits_estimate" : "below_estimate";
 
+  if (!temperaturesFromSite) warnings.push("Confirm site-specific design cell temperatures before issuing the final string design.");
+  if (rearCurrentConfirmationPending) warnings.push("Confirm the bifacial rear-side current gain for this site.");
+  if (roofAreaCheck === "below_estimate") warnings.push("Surveyed roof area is below the calculated planning area.");
   if (moduleProfile.verification !== "verified") {
     warnings.push("Module electrical values are an indicative design envelope; select a verified model datasheet.");
   } else if (moduleProfile.vmpTempCoeffPctC == null) {
@@ -319,6 +373,11 @@ export function calculateEquipmentEngineering(input: {
   });
   if (connectorLimitUnverified) {
     warnings.push("The datasheet does not state the current limit of each physical string connector on a selected MPPT; obtain manufacturer confirmation before installation.");
+  }
+  if (stringSizes.length > 0 &&
+      ((inverter.fullPowerMpptMinV != null && minStringVmpHotV < inverter.fullPowerMpptMinV) ||
+       (inverter.fullPowerMpptMaxV != null && maxStringSize * moduleVmpColdV > inverter.fullPowerMpptMaxV))) {
+    warnings.push("The string plan is within the MPPT operating range, but estimated string voltage can fall outside the inverter's full-power MPPT range.");
   }
   if (dcAcRatio < 1 || dcAcRatio > 1.5) {
     warnings.push(`DC/AC ratio ${dcAcRatio.toFixed(2)} needs engineering review.`);
@@ -344,14 +403,22 @@ export function calculateEquipmentEngineering(input: {
     moduleCount,
     minModulesPerString,
     maxModulesPerString,
-    stringCount: stringSizes.length,
-    stringSizes,
-    mpptAllocation,
-    mpptAssignments,
+    stringCount: status === "invalid" ? 0 : stringSizes.length,
+    stringSizes: status === "invalid" ? [] : stringSizes,
+    mpptAllocation: status === "invalid" ? [] : mpptAllocation,
+    mpptAssignments: status === "invalid" ? [] : mpptAssignments,
     designCellTemperatures: { minC: minCellTempC, maxC: maxCellTempC },
-    moduleVocColdV,
-    moduleVmpColdV,
-    moduleVmpHotV,
+    site: {
+      inputs: siteInputs,
+      temperaturesFromSite,
+      rearCurrentConfirmationPending,
+      designStringOperatingA: round(designImpA),
+      designStringShortCircuitA: round(designIscA),
+      roofAreaCheck,
+    },
+    moduleVocColdV: round(moduleVocColdV),
+    moduleVmpColdV: round(moduleVmpColdV),
+    moduleVmpHotV: round(moduleVmpHotV),
     maxStringVocColdV,
     minStringVmpHotV,
     maxParallelStringsPerMppt,
@@ -417,7 +484,7 @@ export function buildIndicativeInverterProfile(input: {
   phase?: "single_phase" | "three_phase";
 }): InverterProfile {
   const ratedAcKw = Math.max(0.5, input.ratedAcKw || 5);
-  const phase = input.phase ?? (ratedAcKw > 10 ? "three_phase" : "single_phase");
+  const phase = proposalInverterPhase(ratedAcKw, input.phase) ?? "single_phase";
   const large = ratedAcKw > 20;
   const manufacturer = input.manufacturer?.trim() || "Unspecified";
   return {
@@ -431,7 +498,7 @@ export function buildIndicativeInverterProfile(input: {
     startupVoltageV: large ? 250 : 120,
     mpptMinV: large ? 200 : 120,
     mpptMaxV: large ? 1_000 : 550,
-    mpptCount: large ? Math.max(2, Math.ceil(ratedAcKw / 15)) : 2,
+    mpptCount: large ? Math.min(100, Math.max(2, Math.ceil(ratedAcKw / 15))) : 2,
     stringsPerMppt: large ? 2 : 1,
     maxInputCurrentPerMpptA: large ? 32 : 20,
     maxShortCircuitCurrentPerMpptA: large ? 48 : 25,

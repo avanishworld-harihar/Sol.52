@@ -1,6 +1,6 @@
 import type { InverterProfile, PvModuleProfile } from "@/lib/equipment-engineering";
 
-export const EQUIPMENT_DATASHEET_PARSER_VERSION = "1.1.0";
+export const EQUIPMENT_DATASHEET_PARSER_VERSION = "1.2.0";
 
 export type EquipmentDatasheetExtraction = {
   patch: Record<string, number | string>;
@@ -66,6 +66,11 @@ export function parseModuleDatasheetText(
   keepNumber(patch, "iscA", numberAfter(text, ["short circuit current", "Isc"], "A"), 1, 100);
   keepNumber(patch, "impA", numberAfter(text, ["maximum power current", "maximum current", "Impp?"], "A"), 1, 100);
   keepNumber(
+    patch, "iscTempCoeffPctC",
+    numberAfter(text, ["temperature coefficient of (?:current|Isc)", "Tc of short circuit current"], "%\\s*\\/?(?:°|deg)?C"),
+    -2, 2
+  );
+  keepNumber(
     patch,
     "vocTempCoeffPctC",
     numberAfter(text, ["temperature coefficient of (?:voltage|Voc)", "Tc of open circuit voltage"], "%\\s*\\/?(?:°|deg)?C"),
@@ -120,8 +125,17 @@ export function parseInverterDatasheetText(
   }
   keepNumber(patch, "mpptCount", numberAfter(text, ["No\\.? of independent MPP inputs", "No\\.? of MPP trackers"]), 1, 100);
   keepNumber(patch, "stringsPerMppt", numberAfter(text, ["No\\.? of PV strings per MPPT", "Default No\\.? of PV strings per MPPT"]), 1, 20);
-  keepNumber(patch, "maxInputCurrentPerMpptA", numberAfter(text, ["Max\\.? PV input current", "Max\\.? input current per MPP tracker"], "A"), 1, 1_000);
-  keepNumber(patch, "maxShortCircuitCurrentPerMpptA", numberAfter(text, ["Max\\.? DC short-circuit current", "Max\\.? short-circuit current per MPP tracker"], "A"), 1, 2_000);
+  if (!current.mpptInputs) {
+    const operatingLabels = ["Max\\.? input current per MPP tracker", "Max\\.? PV input current per MPPT"];
+    const shortCircuitLabels = ["Max\\.? short-circuit current per MPP tracker", "Max\\.? DC short-circuit current per MPPT"];
+    if (current.mpptCount === 1 && (patch.mpptCount == null || patch.mpptCount === 1)) {
+      operatingLabels.push("Max\\.? PV input current");
+      shortCircuitLabels.push("Max\\.? DC short-circuit current");
+    }
+    // Multi-tracker 'Max PV input current' often gives a total before its input split.
+    keepNumber(patch, "maxInputCurrentPerMpptA", numberAfter(text, operatingLabels, "A"), 1, 1_000);
+    keepNumber(patch, "maxShortCircuitCurrentPerMpptA", numberAfter(text, shortCircuitLabels, "A"), 1, 2_000);
+  }
 
   const modelPresent = text.toLowerCase().includes(current.model.toLowerCase());
   const fields = Object.keys(patch);

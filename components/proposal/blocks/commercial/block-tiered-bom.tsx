@@ -21,6 +21,8 @@
 import { motion } from "framer-motion";
 import { ListChecks, Scale, ArrowRightLeft } from "lucide-react";
 import type { CommercialCtx } from "@/components/proposal/commercial-proposal-view";
+import type { EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
+import { describeProposalInverter } from "@/lib/proposal-electrical-display";
 import { CommercialSectionHeader, GlassPanel, SectionReveal } from "./commercial-shared";
 import type { CommercialProposalConfig } from "@/lib/commercial-proposal-config";
 import { PANEL_CATALOG } from "@/lib/commercial-panel-catalog";
@@ -61,15 +63,13 @@ function buildBom(
   panels: number,
   panelBrand: string,
   inverterBrand: string,
-  inverterPhase: "single" | "three" = "three",
+  equipment: EquipmentEngineeringSnapshot | undefined,
   panelWatt = 540,
   panelTechnology = "Mono PERC",
 ): BomCategory[] {
-  const strings = Math.ceil(panels / 14);
   const inverterCount = commercialInverterQuantity(systemKw);
   const inverterUnitKw = commercialInverterUnitKw(systemKw);
   const earthingCount = commercialEarthingElectrodeCount(systemKw);
-  const phaseLabel = inverterPhase === "single" ? "Single-phase" : "Three-phase";
   const panelSpec = `${panelWatt} Wp ${panelTechnology}, η ≥ ${((panelWatt / 2590) * 100).toFixed(1)}%`;
 
   return [
@@ -89,8 +89,8 @@ function buildBom(
           warranty: "25 yr linear",
         },
         {
-          item: `String Inverter (${phaseLabel})`,
-          spec: `${inverterUnitKw} kW on-grid, ${phaseLabel}, MPPT, IP65, LCD`,
+          item: "String Inverter",
+          spec: describeProposalInverter(inverterCount === 1 ? equipment : undefined, inverterUnitKw),
           make: inverterBrand || "IEC 62109",
           qty: `${inverterCount}`,
           unit: "nos",
@@ -125,7 +125,7 @@ function buildBom(
           item: "MC4 Connectors",
           spec: "IP68, TÜV certified, UV-stable",
           make: "Stäubli / Amphenol",
-          qty: `${strings * 4}`,
+          qty: "As per approved wiring layout",
           unit: "pairs",
           warranty: "25 yr",
         },
@@ -290,8 +290,6 @@ export function BlockTieredBOM({ ctx }: Props) {
     activeCatalogEntry?.technology ||
     "Mono PERC";
   const { moduleCount } = resolveCommercialPanelSpec(summary.systemKw, cc, summary);
-  const inverterPhase = (cc as { inverterPhase?: "single" | "three" } | null | undefined)
-    ?.inverterPhase ?? "three";
 
   // DCR comparison data
   const dcrEnabled = cc?.dcrComparison?.enabled !== false;
@@ -312,7 +310,7 @@ export function BlockTieredBOM({ ctx }: Props) {
     moduleCount,
     summary.brands.panel,
     summary.brands.inverter,
-    inverterPhase,
+    pptInput.equipmentEngineeringSnapshot ?? undefined,
     panelWatt,
     panelTechnology,
   );

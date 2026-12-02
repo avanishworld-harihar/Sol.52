@@ -45,6 +45,11 @@ export function resolveEmeraldPanelSpec(data: ProposalData): EmeraldPanelSpec {
   const inverterItem = findBom(items, /inverter/i);
   const structureItem = findBom(items, /mount|structure|racking|mms/i);
 
+  const equipment = data.engineering.equipment;
+  if (equipment) return {
+    watt: equipment.module.watt, modules: equipment.moduleCount, dcKwp: equipment.actualDcKw,
+    panelItem, inverterItem, structureItem,
+  };
   const parsed = parseCountAndWatt(bomText(panelItem));
   const systemKw = Number(data.meta.systemKw) || 0;
   const watt = parsed.watt > 0 ? parsed.watt : 0;

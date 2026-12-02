@@ -8,7 +8,8 @@ import { resolveInstallerNameForProposal } from "@/lib/proposal-branding-setting
 import { enrichBomTechnicalRows } from "@/lib/proposal-bom-technical-detail";
 import type { ProposalData } from "@/lib/proposal-data/types";
 import { buildWealthJourney } from "@/lib/proposal-data/build-wealth-journey";
-import { buildProposalEquipmentSnapshot } from "@/lib/proposal-equipment-snapshot";
+import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
+import { describeProposalInverter, describeProposalSiteInputs, describeProposalStrings } from "@/lib/proposal-electrical-display";
 
 const SUMMER_INDICES = new Set([3, 4, 5, 6]);
 
@@ -112,11 +113,17 @@ export function buildProposalData(
       : 0;
   const hasBillData = months.some((m) => m.units > 0 || m.netInr > 0);
 
-  const enrichedBom = enrichBomTechnicalRows(summary.bom, summary, { pptInput });
+  const savedEquipment = pptInput.equipmentEngineeringSnapshot;
+  const equipment = savedEquipment && proposalEquipmentSnapshotMatchesBasis(savedEquipment, getProposalEquipmentBasis(pptInput, summary))
+    ? savedEquipment
+    : buildProposalEquipmentSnapshot(pptInput, summary, undefined, options.generatedAt);
+  const sourceInput = { ...pptInput, equipmentEngineeringSnapshot: equipment };
+  const enrichedBom = enrichBomTechnicalRows(summary.bom, summary, { pptInput: sourceInput });
   const bom = enrichedBom.map((item) => ({
     slot: item.slot,
     name: item.title.replace(/^Solar /, ""),
-    spec: item.spec.replace(/\s*×\s*/g, " × ").replace(/(\d)\s*x\s*(?=\d)/gi, "$1 × "),
+    spec: item.slot === 2 ? describeProposalInverter(equipment, summary.inverterKw ?? summary.systemKw)
+      : item.spec.replace(/\s*×\s*/g, " × ").replace(/(\d)\s*x\s*(?=\d)/gi, "$1 × "),
     brand: item.brand,
     warranty: normalizeWarranty(item.warranty),
     description: bomDescription(item.title, item.brand),
@@ -151,10 +158,6 @@ export function buildProposalData(
     (r) => r.name.toLowerCase().includes("panel") || r.name.toLowerCase().includes("module")
   );
   const inverter = bom.find((r) => r.name.toLowerCase().includes("inverter"));
-  const equipment =
-    pptInput.equipmentEngineeringSnapshot ??
-    buildProposalEquipmentSnapshot(pptInput, summary, undefined, options.generatedAt);
-
   return {
     meta: {
       customerName: customer,
@@ -221,6 +224,9 @@ export function buildProposalData(
         { label: "Annual generation", value: `${summary.annualGen.toLocaleString("en-IN")} units` },
         { label: "Load coverage", value: `${Math.round(summary.coverage)}%` },
         ...(tiltDeg != null ? [{ label: "Array tilt", value: `${tiltDeg}°` }] : []),
+        { label: "Inverter & phase", value: describeProposalInverter(equipment, summary.inverterKw ?? summary.systemKw) },
+        { label: "String design", value: describeProposalStrings(equipment) },
+        { label: "Site design basis", value: describeProposalSiteInputs(equipment) },
       ],
       tiltDeg,
       tiltNote: tiltDeg != null ? `Optimized tilt for ${cityLabel || "your site"}.` : undefined,

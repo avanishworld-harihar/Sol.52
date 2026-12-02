@@ -8,7 +8,7 @@
  */
 
 import type { ProposalBomItem, ProposalData } from "@/lib/proposal-data";
-import { formatLuxeKw } from "./luxe-format";
+import { describeProposalInverter } from "@/lib/proposal-electrical-display";
 import { ExpertVerdict } from "./ExpertVerdict";
 import { useLuxeLang } from "./luxe-lang-context";
 import { luxeDisplayFont } from "./luxe-fonts";
@@ -128,7 +128,9 @@ function buildRow(
 export function TitaniumLedger({ data }: TitaniumLedgerProps) {
   const bom = Array.isArray(data.bom) ? data.bom : [];
   const systemKw = Number(data.meta.systemKw) || 3;
-  const modules = Math.max(1, Math.ceil((systemKw * 1000) / 580));
+  const equipment = data.engineering.equipment;
+  const panelWatt = equipment?.module.watt ?? 580;
+  const modules = equipment?.moduleCount ?? Math.max(1, Math.ceil((systemKw * 1000) / panelWatt));
   const used = new Set<number>();
 
   const panel = claimBom(bom, used, /module|panel|topcon|mono|waaree|adani|dcr/i);
@@ -158,17 +160,15 @@ export function TitaniumLedger({ data }: TitaniumLedgerProps) {
       title: isHi ? "N-Type TOPCon मॉड्यूल" : "N-Type TOPCon Modules",
       badge: isHi ? "30-वर्ष प्रदर्शन" : "30-YEAR PERFORMANCE",
       body: isHi
-        ? `मात्रा ${modules} Nos · ${modules} × 580 Wp DCR TOPCon · ≥21% दक्षता · ≤0.55%/वर्ष degradation.`
-        : `Qty ${modules} Nos · ${modules} × 580 Wp DCR TOPCon (N-Type) · ≥21% efficiency · ≤0.55%/yr degradation.`,
+        ? `मात्रा ${modules} · ${modules} × ${panelWatt} Wp`
+        : `Qty ${modules} · ${modules} × ${panelWatt} Wp`,
     }),
     buildRow(inverter, {
       num: "02",
       role: isHi ? "इन्वर्टर" : "INVERTER",
       title: isHi ? "ग्रिड-टाइड स्ट्रिंग इन्वर्टर" : "Grid-Tied String Inverter",
       badge: isHi ? "8–10 वर्ष OEM" : "8–10 YEAR OEM",
-      body: isHi
-        ? `मात्रा 1 Nos · ${formatLuxeKw(systemKw)} kW On-Grid · Dual MPPT · IP65 · ≥97.5% दक्षता.`
-        : `Qty 1 Nos · ${formatLuxeKw(systemKw)} kW On-Grid String · Dual MPPT · IP65 · ≥97.5% efficiency.`,
+      body: describeProposalInverter(equipment, data.meta.inverterKw ?? systemKw, isHi),
     }),
     buildRow(structure, {
       num: "03",

@@ -60,7 +60,12 @@ export function EpEngineeringPage({ data }: { data: EditorialEngineeringModel })
     { label: t("Area per module", "प्रति पैनल क्षेत्र"), value: `${decimal(roofSpace.moduleAreaM2 * SQ_FT_PER_SQ_M, 1)} sq ft` },
     { label: t("Total panel surface", "पैनलों का कुल क्षेत्र"), value: `${decimal(roofSpace.arrayAreaSqFt, 1)} sq ft` },
     { label: t("Planning allowance", "प्लानिंग के लिए अतिरिक्त जगह"), value: `+${roofSpace.allowancePct}%` },
-    { label: t("Estimated area to reserve", "आरक्षित रखने की अनुमानित जगह"), value: `≈ ${decimal(roofSpace.planningAreaSqFt, 0)} sq ft` },
+    { label: t("Estimated area to reserve", "आरक्षित रखने की अनुमानित जगह"), value: `≈ ${decimal(roofSpace.planningAreaSqFt, 1)} sq ft` },
+    ...(equipment.site?.inputs.usableRoofAreaSqFt != null ? [{
+      label: t("Surveyed usable area", "सर्वे में उपयोगी क्षेत्र"),
+      value: `${decimal(equipment.site.inputs.usableRoofAreaSqFt, 1)} sq ft${equipment.site.roofAreaCheck === "below_estimate"
+        ? t(" · Shortfall", " · कम है") : ""}`,
+    }] : []),
   ] : [{ label: t("Panel dimensions", "पैनल का माप"), value: t("Exact module needed", "सटीक मॉड्यूल ज़रूरी") }];
   const siteFacts = [
     { label: t("Project location", "प्रोजेक्ट का स्थान"), value: site.location || t("To be provided", "पुष्टि बाकी") },
@@ -194,6 +199,10 @@ function EpElectricalDesign({ design }: { design: GoldenEngineering }) {
     { label: t("DC/AC ratio", "DC/AC अनुपात"), value: decimal(equipment.dcAcRatio, 3) },
   ];
   if (inverter.maxPvPowerKw != null) inverterFacts.push({ label: t("Max. PV power", "अधिकतम PV क्षमता"), value: `${decimal(inverter.maxPvPowerKw)} kWp` });
+  if (inverter.fullPowerMpptMinV != null && inverter.fullPowerMpptMaxV != null) inverterFacts.push({
+    label: t("Full-power MPPT range", "फुल-पावर MPPT रेंज"),
+    value: `${inverter.fullPowerMpptMinV}–${inverter.fullPowerMpptMaxV} V`,
+  });
   const cableFacts = [
     { label: t("DC cable", "DC केबल"), value: [cable.dcRun, cable.dcSize].filter(Boolean).join(" · ") },
     { label: t("AC cable run", "AC केबल की लंबाई"), value: cable.acRun },
@@ -252,13 +261,28 @@ function EpElectricalDesign({ design }: { design: GoldenEngineering }) {
                 { label: t("Highest cold Voc", "ठंड में अधिकतम Voc"), value: `${equipment.maxStringVocColdV} V` },
                 { label: t("Lowest hot Vmp", "गर्मी में न्यूनतम Vmp"), value: `${equipment.minStringVmpHotV} V` },
                 { label: t("Peak operating / design short-circuit current per MPPT", "प्रति MPPT अधिकतम ऑपरेटिंग / डिजाइन शॉर्ट-सर्किट करंट"), value: `${equipment.maxInputCurrentPerMpptA} / ${equipment.maxShortCircuitCurrentPerMpptA} A` },
-                ...(temperatures ? [{ label: t("Assumed cell temperatures", "मान लिया गया सेल तापमान"), value: `${temperatures.minC}°C / ${temperatures.maxC}°C` }] : []),
+                ...(temperatures ? [{
+                  label: equipment.site?.temperaturesFromSite ? t("Site cell temperatures", "साइट का सेल तापमान") : t("Assumed cell temperatures", "मान लिया गया सेल तापमान"),
+                  value: `${temperatures.minC}°C / ${temperatures.maxC}°C`,
+                }] : []),
+                ...(equipment.site?.inputs.rearCurrentGainPct != null ? [{
+                  label: t("Bifacial current gain", "बाइफेशियल करंट वृद्धि"),
+                  value: `+${equipment.site.inputs.rearCurrentGainPct}%`,
+                }] : []),
               ]} />}
               <EngineeringFacts title={t("Cable route", "केबल का रूट")} rows={cableFacts.length ? cableFacts : [
                 { label: t("Lengths, sizing & inverter location", "लंबाई, साइज़ और इन्वर्टर की जगह"), value: t("Site survey", "साइट सर्वे में तय होगा") },
               ]} />
             </div>
             <p className="ep-gl-engineering-note">
+              {equipment.site?.rearCurrentConfirmationPending && <span>{t(
+                "Confirm rear-side current for this bifacial module during site design.",
+                "इस बाइफेशियल मॉड्यूल के रियर करंट की साइट डिजाइन में पुष्टि करें।"
+              )}</span>}
+              {equipment.connectionPhaseUpgradeRequired && <strong>{t(
+                "This inverter needs three-phase service. Confirm the DISCOM connection upgrade for this site.",
+                "इस इन्वर्टर के लिए तीन-फेज़ कनेक्शन चाहिए। इस साइट के लिए DISCOM कनेक्शन अपग्रेड की पुष्टि करें।"
+              )}</strong>}
               <span>{t(
                 "Cold conditions raise open-circuit voltage. Heat lowers operating voltage. The installer checks both against the chosen inverter and verifies the layout on site.",
                 "ठंड में ओपन-सर्किट वोल्टेज बढ़ता है और गर्मी में ऑपरेटिंग वोल्टेज घटता है। इंस्टॉलर दोनों को इन्वर्टर की सीमा और साइट लेआउट से मिलाकर जाँचता है।"

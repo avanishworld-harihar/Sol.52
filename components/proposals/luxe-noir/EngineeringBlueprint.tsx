@@ -7,6 +7,7 @@
  */
 
 import type { ProposalData } from "@/lib/proposal-data";
+import { describeProposalInverter, describeProposalStrings } from "@/lib/proposal-electrical-display";
 import { formatLuxeKw, formatLuxeUnits } from "./luxe-format";
 import { ExpertVerdict } from "./ExpertVerdict";
 import { useLuxeLang } from "./luxe-lang-context";
@@ -20,7 +21,6 @@ export type EngineeringBlueprintProps = {
 
 const PANEL_WATT = 580;
 /** Incl. walkway allowance; ~2.2 m² × 10.764 → sq ft */
-const SQFT_PER_PANEL = 24;
 /** Draw up to this many modules so larger plants still show a full bank */
 const MAX_DRAW = 36;
 
@@ -220,14 +220,14 @@ function FlowArrow() {
 
 export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
   const systemKw = Number(data.meta.systemKw) || 3;
-  const inverterKw = data.meta.inverterKw ?? systemKw;
-  const splitCapacity = Math.abs(inverterKw - systemKw) > 0.01;
-  const panelWatt = (splitCapacity ? data.engineering.equipment?.module.watt : undefined) ?? PANEL_WATT;
-  const modulesRaw = (splitCapacity ? data.engineering.equipment?.moduleCount : undefined) ?? Math.max(1, Math.ceil((systemKw * 1000) / panelWatt));
+  const equipment = data.engineering.equipment;
+  const inverterKw = equipment?.inverter.ratedAcKw ?? data.meta.inverterKw ?? systemKw;
+  const panelWatt = equipment?.module.watt ?? PANEL_WATT;
+  const modulesRaw = equipment?.moduleCount ?? Math.max(1, Math.ceil((systemKw * 1000) / panelWatt));
   const modulesDraw = Math.min(modulesRaw, MAX_DRAW);
   const dcKwp = (modulesRaw * panelWatt) / 1000;
   const dcAc = inverterKw > 0 ? dcKwp / inverterKw : 1.16;
-  const roofSqft = Math.round(modulesRaw * SQFT_PER_PANEL);
+  const roofSqft = equipment?.requiredRoofAreaSqFt;
   const tilt = data.engineering.tiltDeg ?? 20;
   const city =
     data.engineering.cityLabel?.trim() ||
@@ -250,8 +250,6 @@ export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
   const preferredRows =
     modulesDraw <= 6 ? 2 : modulesDraw <= 12 ? 2 : modulesDraw <= 24 ? 3 : 4;
   const cols = Math.max(1, Math.ceil(modulesDraw / preferredRows));
-  const strings = Math.max(1, Math.ceil(modulesRaw / 6));
-  const perString = Math.ceil(modulesRaw / strings);
 
   const { stepColX, stepColY, stepRowX, stepRowY, rightX, rightY, downX, downY } =
     ISO;
@@ -439,8 +437,7 @@ export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
               fontFamily="system-ui,sans-serif"
               letterSpacing="0.25"
             >
-              {modulesRaw} modules · {formatLuxeKw(dcKwp)} kWp DC · {strings}×
-              {perString} string · South · tilt {tilt.toFixed(0)}°
+              {modulesRaw} modules · {formatLuxeKw(dcKwp)} kWp DC · South · tilt {tilt.toFixed(0)}°
               {modulesRaw > modulesDraw
                 ? ` · showing ${modulesDraw}`
                 : ""}
@@ -459,18 +456,17 @@ export function EngineeringBlueprint({ data }: EngineeringBlueprintProps) {
             </div>
             <div className={styles.engMetricRow}>
               <span>{copy.eng.roofArea}</span>
-              <strong className={styles.luxeNum}>~{roofSqft} sq ft</strong>
+              <strong className={styles.luxeNum}>{roofSqft ? `~${roofSqft} sq ft` : "—"}</strong>
               <small>
-                {modulesRaw} × ~{SQFT_PER_PANEL} sq ft/module
-                {isHi ? " incl. walkway. सर्वे के बाद अंतिम।" : " incl. walkway. Final after survey."}
+                {isHi ? "पैनल माप और अतिरिक्त जगह पर आधारित अनुमान।" : "Planning estimate from module dimensions and clearance."}
               </small>
             </div>
             <div className={styles.engMetricRow}>
               <span>{copy.eng.stringTopo}</span>
               <strong className={styles.luxeNum}>
-                {strings} × {perString} @ {panelWatt} Wp
+                {describeProposalStrings(equipment, isHi)}
               </strong>
-              <small>{copy.eng.stringHint}</small>
+              <small>{describeProposalInverter(equipment, inverterKw, isHi)}</small>
             </div>
             <div className={styles.engMetricRow}>
               <span>{copy.eng.specificYield}</span>

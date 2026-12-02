@@ -9,12 +9,12 @@ import {
 } from "@/lib/residential-brand-catalog";
 import { wireBrandDisplayName } from "@/lib/residential-deck-helpers";
 import {
-  resolveInverterProfile,
-  resolveModuleProfile,
+  equipmentManufacturerKey,
   type EquipmentLibrary,
 } from "@/lib/equipment-library";
 import { EngineeringExplainer } from "@/components/proposals/os/engineering-explainer";
-import { calculateEquipmentEngineering } from "@/lib/equipment-engineering";
+import { DEFAULT_DESIGN_CELL_TEMPERATURES, proposalInverterPhase, siteEngineeringInputsSchema } from "@/lib/equipment-engineering";
+import { calculateProposalEquipmentBasis } from "@/lib/proposal-equipment-snapshot";
 import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
 import { moduleCountForResidential } from "@/lib/residential-solar-engine";
 import {
@@ -87,6 +87,10 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
   const wirePresets = listWirePresets(catalog);
   const solar = config.solar;
   const pricing = config.pricing ?? {};
+  const inverterAcKw = solar.inverterCapacityKw ?? solar.plantCapacityKw;
+  const requiredInverterPhase = proposalInverterPhase(inverterAcKw);
+  const selectedInverterPhase = config.equipmentSelection?.inverterPhase;
+  const siteEngineering = config.siteEngineering;
   const panelOpts = config.panelBrandOptions ?? [];
   const invOpts = config.inverterBrandOptions ?? [];
   const wireOpts = pricing.wireBrandOptions?.length
@@ -103,29 +107,31 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
   const [newPanel, setNewPanel] = useState("");
   const [equipmentLibrary, setEquipmentLibrary] = useState<EquipmentLibrary | null>(null);
   const [equipmentLibraryError, setEquipmentLibraryError] = useState("");
+  const [siteInputError, setSiteInputError] = useState("");
 
   const liveEngineering = useMemo(() => {
     if (!equipmentLibrary) return null;
-    const moduleProfile = resolveModuleProfile(equipmentLibrary, {
-      catalogId: config.equipmentSelection?.moduleCatalogId,
-      manufacturer: solar.brand,
-      model: config.equipmentSelection?.moduleModel,
-      watt: solar.watt,
-    });
-    const inverter = resolveInverterProfile(equipmentLibrary, {
-      catalogId: config.equipmentSelection?.inverterCatalogId,
-      manufacturer: config.inverterBrandOptions?.[0]?.brand,
-      model: config.equipmentSelection?.inverterModel,
-      ratedAcKw: solar.inverterCapacityKw ?? solar.plantCapacityKw,
-      phase: pricing.connectionPhase,
-    });
-    return calculateEquipmentEngineering({
-      targetAcKw: solar.inverterCapacityKw ?? solar.plantCapacityKw,
+    const targetAcKw = inverterAcKw;
+    return calculateProposalEquipmentBasis({
+      targetAcKw,
+      servicePhase: pricing.connectionPhase,
+      siteInputs: siteEngineering,
       targetDcAcRatio: config.equipmentSelection?.targetDcAcRatio,
       moduleCountOverride: moduleCountForResidential(solar),
-      module: moduleProfile,
-      inverter,
-    });
+      module: {
+        catalogId: config.equipmentSelection?.moduleCatalogId,
+        manufacturer: solar.brand,
+        model: config.equipmentSelection?.moduleModel,
+        watt: solar.watt,
+      },
+      inverter: {
+        catalogId: config.equipmentSelection?.inverterCatalogId,
+        manufacturer: config.inverterBrandOptions?.[0]?.brand,
+        model: config.equipmentSelection?.inverterModel,
+        ratedAcKw: targetAcKw,
+        phase: proposalInverterPhase(targetAcKw, selectedInverterPhase ?? pricing.connectionPhase),
+      },
+    }, equipmentLibrary);
   }, [
     config.equipmentSelection?.inverterCatalogId,
     config.equipmentSelection?.inverterModel,
@@ -133,22 +139,25 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
     config.equipmentSelection?.moduleModel,
     config.equipmentSelection?.targetDcAcRatio,
     equipmentLibrary,
+    inverterAcKw,
     config.inverterBrandOptions,
     pricing.connectionPhase,
+    selectedInverterPhase,
+    siteEngineering,
     solar,
   ]);
 
   const recommendedInverters = useMemo(() =>
     equipmentLibrary && liveEngineering?.status === "invalid"
-      ? recommendCompatibleInverters(equipmentLibrary, liveEngineering, pricing.connectionPhase)
+      ? recommendCompatibleInverters(equipmentLibrary, liveEngineering)
       : [],
-    [equipmentLibrary, liveEngineering, pricing.connectionPhase]
+    [equipmentLibrary, liveEngineering]
   );
   const sameBrandModelsToCheck = useMemo(() =>
     equipmentLibrary && liveEngineering?.status === "invalid"
-      ? recommendSameBrandModelsToCheck(equipmentLibrary, liveEngineering, pricing.connectionPhase)
+      ? recommendSameBrandModelsToCheck(equipmentLibrary, liveEngineering)
       : [],
-    [equipmentLibrary, liveEngineering, pricing.connectionPhase]
+    [equipmentLibrary, liveEngineering]
   );
 
   useEffect(() => {
@@ -535,27 +544,59 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                     ...config.equipmentSelection,
                     inverterCatalogId: selected?.id,
                     inverterModel: selected?.model,
+                    inverterPhase: selected?.phase ?? selectedInverterPhase,
                   },
                 });
               }}
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-white/15 dark:bg-slate-950 dark:text-white"
             >
               <option value="">Auto match by brand + capacity</option>
-              {(equipmentLibrary?.inverters ?? []).slice().sort((a, b) => {
-                const selectedBrand = invOpts[0]?.brand.toLowerCase();
-                const brandRank = Number(b.manufacturer.toLowerCase() === selectedBrand) -
-                  Number(a.manufacturer.toLowerCase() === selectedBrand);
+              {(equipmentLibrary?.inverters ?? []).filter((entry) => entry.source.kind !== "design_envelope").sort((a, b) => {
+                const selectedBrand = equipmentManufacturerKey(invOpts[0]?.brand);
+                const priority = (brand: string) => brand === selectedBrand ? 0 : brand === "polycab" ? 1 : 2;
+                const brandRank = priority(equipmentManufacturerKey(a.manufacturer)) - priority(equipmentManufacturerKey(b.manufacturer));
                 if (brandRank) return brandRank;
                 const verificationRank = Number(b.verification === "verified") - Number(a.verification === "verified");
                 if (verificationRank) return verificationRank;
                 return Math.abs(a.ratedAcKw - (solar.inverterCapacityKw ?? solar.plantCapacityKw)) -
                   Math.abs(b.ratedAcKw - (solar.inverterCapacityKw ?? solar.plantCapacityKw));
               }).map((entry) => (
-                <option key={entry.id} value={entry.id}>
+                <option key={entry.id} value={entry.id} disabled={
+                  (entry.gridConnectionVoltageV ?? 0) > 500 ||
+                  (entry.phase === "single_phase" && proposalInverterPhase(entry.ratedAcKw) === "three_phase")
+                }>
                   {entry.manufacturer} {entry.model} · {entry.ratedAcKw} kW · {entry.phase.replace("_", " ")} · {entry.verification.replace("_", " ")}
+                  {entry.application === "hybrid" ? " · Hybrid" : ""}
+                  {(entry.gridConnectionVoltageV ?? 0) > 500 ? ` · Utility ${entry.gridConnectionVoltageV} V` : ""}
                 </option>
               ))}
             </select>
+          </label>
+          <label className="space-y-1.5 text-xs font-bold text-slate-700 dark:text-slate-300">
+            Inverter phase (AC)
+            <select
+              value={requiredInverterPhase ?? selectedInverterPhase ?? ""}
+              disabled={requiredInverterPhase != null}
+              onChange={(event) => {
+                const value = event.target.value;
+                const phase = value === "single_phase" || value === "three_phase" ? value : undefined;
+                const previous = equipmentLibrary?.inverters.find((entry) => entry.id === config.equipmentSelection?.inverterCatalogId);
+                const keepModel = !phase || previous?.phase === phase;
+                patch({
+                  equipmentSelection: {
+                    ...config.equipmentSelection,
+                    inverterPhase: phase,
+                    ...(keepModel ? {} : { inverterCatalogId: undefined, inverterModel: undefined }),
+                  },
+                });
+              }}
+              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-white/15 dark:bg-slate-950 dark:text-white"
+            >
+              <option value="">Auto match</option>
+              <option value="single_phase">Single phase</option>
+              <option value="three_phase">Three phase</option>
+            </select>
+            {requiredInverterPhase && <span className="block text-[11px] font-normal">Inverter ratings above 5 kW AC use three-phase.</span>}
           </label>
           <FloatingLabelInput
             label="Target DC/AC ratio"
@@ -575,6 +616,57 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
             className="h-10 rounded-lg text-sm font-semibold"
           />
         </div>
+        <details className="mt-3 rounded-lg border border-slate-200 p-3 dark:border-white/15">
+          <summary className="cursor-pointer text-xs font-bold text-slate-700 dark:text-slate-200">Site engineering inputs</summary>
+          <p className="mb-3 mt-2 text-xs text-slate-600 dark:text-slate-300">
+            Use design cell temperatures from the site assessment and the estimated rear-side current increase for bifacial modules. Empty fields use planning assumptions.
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {([
+              ["minCellTempC", "Minimum cell temperature (°C)", -80, 25, DEFAULT_DESIGN_CELL_TEMPERATURES.minC],
+              ["maxCellTempC", "Maximum cell temperature (°C)", 26, 125, DEFAULT_DESIGN_CELL_TEMPERATURES.maxC],
+              ["rearCurrentGainPct", "Bifacial current gain (%)", 0, 100, 0],
+              ["usableRoofAreaSqFt", "Surveyed usable roof area (sq ft)", 0.01, 10_000_000, ""],
+            ] as const).map(([field, label, min, max, placeholder]) => (
+              <label key={field} className="space-y-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <span>{label}</span>
+                <input
+                  key={siteEngineering?.[field] ?? "blank"}
+                  type="number"
+                  min={min}
+                  max={max}
+                  step="any"
+                  placeholder={String(placeholder)}
+                  defaultValue={siteEngineering?.[field] ?? ""}
+                  onBlur={(event) => {
+                    const fieldInput = event.currentTarget;
+                    const nextValue = fieldInput.value === "" ? undefined : fieldInput.valueAsNumber;
+                    if (!fieldInput.validity.valid) {
+                      fieldInput.value = String(siteEngineering?.[field] ?? "");
+                      setSiteInputError(`${label} must be between ${min} and ${max}.`);
+                      return;
+                    }
+                    setSiteInputError("");
+                    if (nextValue === siteEngineering?.[field]) return;
+                    const site = siteEngineeringInputsSchema.parse({ ...siteEngineering, [field]: nextValue });
+                    patch({ siteEngineering: Object.values(site).some((value) => value != null) ? site : undefined });
+                  }}
+                  className="ss-input block w-full text-sm"
+                />
+              </label>
+            ))}
+          </div>
+          {siteInputError && <p role="alert" className="mt-2 text-xs text-red-700 dark:text-red-300">{siteInputError}</p>}
+        </details>
+        {equipmentLibrary?.pendingInverters.filter((entry) =>
+          equipmentManufacturerKey(entry.manufacturer) === equipmentManufacturerKey(invOpts[0]?.brand) &&
+          entry.ratedAcKw === (solar.inverterCapacityKw ?? solar.plantCapacityKw)
+        ).map((entry) => (
+          <p key={entry.model} className="mt-2 text-xs text-amber-800 dark:text-amber-300">
+            {entry.manufacturer} {entry.model} · {entry.reason}{" "}
+            <a href={entry.sourceUrl} target="_blank" rel="noreferrer" className="underline">OEM datasheet ↗</a>
+          </p>
+        ))}
         <p className="mt-2 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
           {equipmentLibraryError
             ? `${equipmentLibraryError}. Auto design-envelope calculation will be used.`
@@ -605,8 +697,16 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
             <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
               Basis: {liveEngineering.module.manufacturer} {liveEngineering.module.model} ({liveEngineering.module.verification.replace("_", " ")})
               {" · "}{liveEngineering.inverter.manufacturer} {liveEngineering.inverter.model} ({liveEngineering.inverter.verification.replace("_", " ")})
-              {" · "}Assumed cell temperatures: 2°C cold / 70°C hot; confirm site conditions before installation.
+              {" · "}{liveEngineering.inverter.phase === "three_phase" ? "Three-phase inverter" : "Single-phase inverter"}
+              {" · "}{liveEngineering.site?.temperaturesFromSite ? "Entered cell temperatures" : "Planning cell temperatures"}
+              {" · "}{liveEngineering.designCellTemperatures?.minC}°C / {liveEngineering.designCellTemperatures?.maxC}°C
+              {liveEngineering.site?.inputs.rearCurrentGainPct != null && ` · Rear-side current +${liveEngineering.site.inputs.rearCurrentGainPct}%`}
             </p>
+            {liveEngineering.site?.rearCurrentConfirmationPending && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">इस bifacial module के लिए साइट का rear-side current gain भरें।</p>}
+            {liveEngineering.site?.roofAreaCheck === "below_estimate" && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">सर्वे में मिली उपयोगी छत अनुमानित प्लानिंग क्षेत्र से कम है।</p>}
+            {liveEngineering.connectionPhaseUpgradeRequired && <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
+              इस प्रस्ताव में तीन-फेज़ इन्वर्टर है। ग्राहक का तीन-फेज़ कनेक्शन या DISCOM अपग्रेड पहले सुनिश्चित करें।
+            </p>}
             <div className="mt-1 flex flex-wrap gap-3 text-[11px] font-semibold text-sky-700 dark:text-sky-300">
               {liveEngineering.module.source.url ? (
                 <a href={liveEngineering.module.source.url} target="_blank" rel="noreferrer">Module source ↗</a>
@@ -682,8 +782,7 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                             { brand: inverter.manufacturer },
                             ...invOpts.filter((entry) => entry.brand.toLowerCase() !== inverter.manufacturer.toLowerCase()),
                           ],
-                          pricing: { ...pricing, connectionPhase: pricing.connectionPhase ?? inverter.phase },
-                          equipmentSelection: { ...config.equipmentSelection, inverterCatalogId: inverter.id, inverterModel: inverter.model },
+                          equipmentSelection: { ...config.equipmentSelection, inverterCatalogId: inverter.id, inverterModel: inverter.model, inverterPhase: inverter.phase },
                         })}>यह मॉडल चुनें</button>
                       </div>
                     ))}

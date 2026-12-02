@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { ADDITIONAL_GRID_TIE_MODELS, CURRENT_POLYCAB_GRID_TIE_MODELS, CURRENT_POLYCAB_HYBRID_MODELS } from "@/lib/equipment-catalog-inverters";
 import {
   buildIndicativeInverterProfile,
   buildIndicativeModuleProfile,
   inverterProfileSchema,
+  proposalInverterPhase,
   pvModuleProfileSchema,
   type InverterProfile,
   type PvModuleProfile,
@@ -31,6 +33,13 @@ export const equipmentLibrarySchema = z.object({
   revision: z.number().int().min(1),
   modules: z.array(pvModuleProfileSchema).max(2_000),
   inverters: z.array(inverterProfileSchema).max(2_000),
+  pendingInverters: z.array(z.object({
+    manufacturer: z.string(),
+    model: z.string(),
+    ratedAcKw: z.number().positive(),
+    reason: z.string(),
+    sourceUrl: z.string().url(),
+  })).max(200).default([]),
   sources: z.array(equipmentSourceStateSchema).max(4_000).default([]),
   lastSyncedAt: z.string().nullable().default(null),
 });
@@ -56,6 +65,7 @@ const waareeBin03Modules: PvModuleProfile[] = [
   iscA,
   impA,
   vocTempCoeffPctC: -0.26,
+  iscTempCoeffPctC: 0.046,
   pmaxTempCoeffPctC: -0.3,
   maxSystemVoltageV: 1_500,
   efficiencyPct,
@@ -94,6 +104,7 @@ const waareeBin08Modules: PvModuleProfile[] = waareeBin08Rows.map(
     iscA,
     impA,
     vocTempCoeffPctC: -0.26,
+    iscTempCoeffPctC: 0.046,
     pmaxTempCoeffPctC: -0.3,
     maxSystemVoltageV: 1_500,
     efficiencyPct,
@@ -213,97 +224,6 @@ const sungrowSg110cx: InverterProfile = {
   },
 };
 
-// The two PSIT-15K-SM3 MPPTs have different aggregate current and string
-// counts. MPPT 2's per-connector limit is unpublished, so review is required.
-const polycabPsit15kSm3: InverterProfile = {
-  id: "polycab-psit-15k-sm3",
-  manufacturer: "Polycab",
-  model: "PSIT-15K-SM3",
-  ratedAcKw: 15,
-  phase: "three_phase",
-  maxDcVoltageV: 1_100,
-  startupVoltageV: 180,
-  mpptMinV: 160,
-  mpptMaxV: 1_000,
-  mpptCount: 2,
-  stringsPerMppt: 2,
-  maxInputCurrentPerMpptA: 30,
-  maxShortCircuitCurrentPerMpptA: 40,
-  mpptInputs: [
-    { strings: 1, maxInputCurrentA: 15, maxShortCircuitCurrentA: 20 },
-    { strings: 2, maxInputCurrentA: 30, maxShortCircuitCurrentA: 40 },
-  ],
-  verification: "review_required",
-  revision: 1,
-  source: {
-    kind: "manufacturer_datasheet",
-    url: "https://cms.polycab.com/media/gikbbhec/polycab-solar-catalogue-2025_v9_web.pdf",
-  },
-};
-
-const POLYCAB_SOLAR_CATALOGUE_2025_SOURCE =
-  "https://cms.polycab.com/media/gikbbhec/polycab-solar-catalogue-2025_v9_web.pdf";
-
-// Polycab 2025 catalogue, page 06: one PV input and one MPPT, so the 20 A
-// published input rating is also the physical string limit for these models.
-const polycabSingleStringThreePhaseModels: InverterProfile[] = [5, 6, 8, 10].map(
-  (ratingKw) => ({
-    id: `polycab-psit-${ratingKw}k-sm1r2`,
-    manufacturer: "Polycab",
-    model: `PSIT-${ratingKw}K-SM1R2`,
-    ratedAcKw: ratingKw,
-    phase: "three_phase",
-    maxDcVoltageV: 1_100,
-    startupVoltageV: 180,
-    mpptMinV: 160,
-    mpptMaxV: 1_000,
-    mpptCount: 1,
-    stringsPerMppt: 1,
-    maxInputCurrentPerMpptA: 20,
-    maxShortCircuitCurrentPerMpptA: 30,
-    mpptInputs: [{
-      strings: 1,
-      maxInputCurrentA: 20,
-      maxShortCircuitCurrentA: 30,
-      maxInputCurrentPerStringA: 20,
-    }],
-    verification: "verified",
-    revision: 1,
-    source: { kind: "manufacturer_datasheet", url: POLYCAB_SOLAR_CATALOGUE_2025_SOURCE },
-  })
-);
-
-// Polycab 2025 catalogue, page 08. These are real model specifications, but
-// the catalogue gives aggregate MPPT current and 2/2 string inputs without a
-// separate current limit for each physical string connector. Keep them in
-// review_required until Polycab confirms that limit for high-current modules.
-const polycabDualMpptModels: InverterProfile[] = [
-  { ratingKw: 20, inputCurrentA: [30, 30], shortCircuitCurrentA: [40, 40] },
-  { ratingKw: 25, inputCurrentA: [30, 30], shortCircuitCurrentA: [40, 40] },
-  { ratingKw: 30, inputCurrentA: [40, 30], shortCircuitCurrentA: [50, 37.5] },
-].map(({ ratingKw, inputCurrentA, shortCircuitCurrentA }) => ({
-  id: `polycab-psit-${ratingKw}k-sm4`,
-  manufacturer: "Polycab",
-  model: `PSIT-${ratingKw}K-SM4`,
-  ratedAcKw: ratingKw,
-  phase: "three_phase",
-  maxDcVoltageV: 1_100,
-  startupVoltageV: 180,
-  mpptMinV: 160,
-  mpptMaxV: 1_000,
-  mpptCount: 2,
-  stringsPerMppt: 2,
-  maxInputCurrentPerMpptA: Math.max(...inputCurrentA),
-  maxShortCircuitCurrentPerMpptA: Math.max(...shortCircuitCurrentA),
-  mpptInputs: inputCurrentA.map((maxInputCurrentA, index) => ({
-    strings: 2,
-    maxInputCurrentA,
-    maxShortCircuitCurrentA: shortCircuitCurrentA[index],
-  })),
-  verification: "review_required",
-  revision: 1,
-  source: { kind: "manufacturer_datasheet", url: POLYCAB_SOLAR_CATALOGUE_2025_SOURCE },
-}));
 
 // Polycab's older 4G-series catalogue lists a 17 kW model. The 2025 range
 // does not list it, and the older sheet omits per-connector current ratings.
@@ -590,44 +510,10 @@ const additionalIndicativeModules: PvModuleProfile[] = additionalModuleBrands.fl
   )
 );
 
-const additionalInverterBrands = [
-  "Polycab",
-  "Waaree",
-  "Havells",
-  "Vesole",
-  "Luminous",
-  "Solis",
-  "Growatt",
-  "GoodWe",
-  "Delta",
-] as const;
-const residentialInverterRatings = [3, 5, 6, 8, 10] as const;
-const commercialInverterRatings = [10, 15, 20, 25, 50, 100] as const;
-
-const additionalIndicativeInverters: InverterProfile[] = additionalInverterBrands.flatMap(
-  (manufacturer) => [
-    ...residentialInverterRatings.map((ratedAcKw) =>
-      buildIndicativeInverterProfile({
-        manufacturer,
-        model: `${ratedAcKw} kW single-phase design envelope`,
-        ratedAcKw,
-        phase: "single_phase",
-      })
-    ),
-    ...commercialInverterRatings.map((ratedAcKw) =>
-      buildIndicativeInverterProfile({
-        manufacturer,
-        model: `${ratedAcKw} kW three-phase design envelope`,
-        ratedAcKw,
-        phase: "three_phase",
-      })
-    ),
-  ]
-);
 
 export const BUILT_IN_EQUIPMENT_LIBRARY: EquipmentLibrary = equipmentLibrarySchema.parse({
   schemaVersion: 1,
-  revision: 1,
+  revision: 2,
   modules: [
     ...waareeBin03Modules,
     ...waareeBin08Modules,
@@ -635,19 +521,30 @@ export const BUILT_IN_EQUIPMENT_LIBRARY: EquipmentLibrary = equipmentLibrarySche
     ...additionalIndicativeModules,
   ],
   inverters: [
+    ...CURRENT_POLYCAB_GRID_TIE_MODELS,
+    ...CURRENT_POLYCAB_HYBRID_MODELS,
+    polycabPsit17kLegacy,
+    ...ADDITIONAL_GRID_TIE_MODELS,
     sungrowMg5rl,
     sungrowSg5RsL,
     sungrowSg110cx,
-    polycabPsit15kSm3,
-    ...polycabSingleStringThreePhaseModels,
-    ...polycabDualMpptModels,
-    polycabPsit17kLegacy,
     solisS5Gr3p15k21a,
     ...goodweSdtG3Models,
     ...froniusVertoModels,
     growattMid15Ktl3Xh,
     ...further15KwModelsNeedingReview,
-    ...additionalIndicativeInverters,
+  ],
+  pendingInverters: [
+    {
+      manufacturer: "Luminous", model: "NXI T310", ratedAcKw: 10,
+      reason: "Maximum DC short-circuit current and number of inputs per MPPT need confirmation.",
+      sourceUrl: "https://www.luminousindia.com/static/edge/public/2026-08/166c0a55-f924-4817-91d5-974ea22a48ca.pdf",
+    },
+    {
+      manufacturer: "VSOLE", model: "VS-102T", ratedAcKw: 10,
+      reason: "OEM sheets disagree on tracker and input limits. Confirm the supplied revision.",
+      sourceUrl: "https://www.vsolesolar.com/storage/downloads/documents/1791550351_xyKfLYbx_vsole-solar-data-sheet-three-phase-10-kw.pdf",
+    },
   ],
   sources: [],
   lastSyncedAt: null,
@@ -657,11 +554,16 @@ function norm(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+export function equipmentModelKey(value?: string | null): string {
+  return norm(value).replace(/ /g, "");
+}
+
 export function equipmentManufacturerKey(value: string | null | undefined): string {
-  return norm(value)
+  const key = norm(value)
     .replace(/\b(?:solar|energies|energy|power|limited|ltd|pvt|private)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+  return key === "vesole" || key === "v sole" ? "vsole" : key;
 }
 
 export function resolveModuleProfile(
@@ -671,42 +573,58 @@ export function resolveModuleProfile(
   const byId = input.catalogId
     ? library.modules.find((entry) => entry.id === input.catalogId)
     : undefined;
-  if (byId) return byId;
   const manufacturer = equipmentManufacturerKey(input.manufacturer);
-  const model = norm(input.model);
+  const model = equipmentModelKey(input.model);
+  const fitsModule = (entry: PvModuleProfile) => entry.watt === Math.round(input.watt) &&
+    (!manufacturer || manufacturer === "unspecified" || equipmentManufacturerKey(entry.manufacturer) === manufacturer);
+  if (byId && fitsModule(byId)) return byId;
+  const knownModel = library.modules.some((entry) => model && equipmentModelKey(entry.model) === model);
   const exact = library.modules.find(
     (entry) =>
-      entry.watt === Math.round(input.watt) &&
-      (!manufacturer || equipmentManufacturerKey(entry.manufacturer) === manufacturer) &&
-      (!model || norm(entry.model) === model)
+      fitsModule(entry) && (!model || equipmentModelKey(entry.model) === model)
   );
-  return exact ?? buildIndicativeModuleProfile(input);
+  const auto = !model || knownModel || input.catalogId
+    ? library.modules.find((entry) => fitsModule(entry) && entry.verification === "verified")
+    : undefined;
+  return exact ?? auto ?? buildIndicativeModuleProfile({ ...input, model: knownModel || input.catalogId ? undefined : input.model });
 }
 
-export function resolveInverterProfile(
-  library: EquipmentLibrary,
-  input: {
-    catalogId?: string | null;
-    manufacturer?: string | null;
-    model?: string | null;
-    ratedAcKw: number;
-    phase?: "single_phase" | "three_phase";
-  }
-): InverterProfile {
-  const byId = input.catalogId
-    ? library.inverters.find((entry) => entry.id === input.catalogId)
-    : undefined;
-  if (byId) return byId;
+type InverterSelection = {
+  catalogId?: string | null;
+  manufacturer?: string | null;
+  model?: string | null;
+  ratedAcKw: number;
+  phase?: InverterProfile["phase"];
+};
+
+export function matchingInverterProfiles(library: EquipmentLibrary, input: InverterSelection): InverterProfile[] {
   const manufacturer = equipmentManufacturerKey(input.manufacturer);
-  const model = norm(input.model);
-  const exact = library.inverters.find(
-    (entry) =>
-      (!manufacturer || equipmentManufacturerKey(entry.manufacturer) === manufacturer) &&
-      (!model || norm(entry.model) === model) &&
-      (!input.phase || entry.phase === input.phase) &&
-      Math.abs(entry.ratedAcKw - input.ratedAcKw) <= 0.2
+  const model = equipmentModelKey(input.model);
+  const phase = proposalInverterPhase(input.ratedAcKw, input.phase);
+  const candidates = library.inverters.filter((entry) =>
+    entry.source.kind !== "design_envelope" &&
+    (entry.application !== "hybrid" || entry.id === input.catalogId || (model && equipmentModelKey(entry.model) === model)) &&
+    (entry.gridConnectionVoltageV == null || entry.gridConnectionVoltageV <= 500) &&
+    (!phase || entry.phase === phase) &&
+    Math.abs(entry.ratedAcKw - input.ratedAcKw) < 0.001
   );
-  return exact ?? buildIndicativeInverterProfile(input);
+  const byId = candidates.find((entry) => entry.id === input.catalogId);
+  if (byId && (!manufacturer || manufacturer === "unspecified" || equipmentManufacturerKey(byId.manufacturer) === manufacturer)) return [byId];
+  const byMake = candidates.filter((entry) => !manufacturer || manufacturer === "unspecified" ||
+    equipmentManufacturerKey(entry.manufacturer) === manufacturer);
+  const named = byMake.find((entry) => model && equipmentModelKey(entry.model) === model);
+  if (named) return [named];
+  // A model name which is absent from the catalog is a request for review.
+  // A known model that no longer matches the quote can be replaced by the same make.
+  if (model && !input.catalogId && !library.inverters.some((entry) => equipmentModelKey(entry.model) === model)) return [];
+  return byMake.sort((a, b) => Number(b.verification === "verified") - Number(a.verification === "verified"));
+}
+
+export function resolveInverterProfile(library: EquipmentLibrary, input: InverterSelection): InverterProfile {
+  return matchingInverterProfiles(library, input)[0] ?? buildIndicativeInverterProfile({
+    ...input,
+    model: input.catalogId || library.inverters.some((entry) => equipmentModelKey(entry.model) === equipmentModelKey(input.model)) ? undefined : input.model,
+  });
 }
 
 export function mergeEquipmentLibraries(

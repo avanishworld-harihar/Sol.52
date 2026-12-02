@@ -1,15 +1,20 @@
-import { calculateEquipmentEngineering, EQUIPMENT_ENGINE_VERSION, type EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
+import { calculateEquipmentEngineering, EQUIPMENT_ENGINE_VERSION, proposalInverterPhase, type EquipmentEngineeringSnapshot, type SiteEngineeringInputs } from "@/lib/equipment-engineering";
 import {
   BUILT_IN_EQUIPMENT_LIBRARY,
   equipmentManufacturerKey,
+  equipmentModelKey,
+  matchingInverterProfiles,
   resolveInverterProfile,
   resolveModuleProfile,
   type EquipmentLibrary,
 } from "@/lib/equipment-library";
 import type { PremiumProposalPptInput, ProposalDeckSummary } from "@/lib/proposal-ppt";
+import { detectConnectionPhaseFromText } from "@/lib/connection-phase-pricing";
 
-type ProposalEquipmentBasis = {
+export type ProposalEquipmentBasis = {
   targetAcKw: number;
+  servicePhase?: "single_phase" | "three_phase";
+  siteInputs?: SiteEngineeringInputs;
   targetDcAcRatio?: number;
   moduleCountOverride?: number | null;
   module: Parameters<typeof resolveModuleProfile>[1];
@@ -31,9 +36,13 @@ export function getProposalEquipmentBasis(
     config?.inverterBrandOptions?.[0]?.brand?.trim() ||
     inverterRow?.brand?.split("/")[0]?.trim() ||
     "Unspecified";
+  const targetAcKw = summary.inverterKw ?? summary.systemKw;
+  const servicePhase = config?.pricing?.connectionPhase ?? detectConnectionPhaseFromText(pptInput.customerProfile?.phase) ?? undefined;
 
   return {
-    targetAcKw: summary.inverterKw ?? summary.systemKw,
+    targetAcKw,
+    servicePhase,
+    siteInputs: config?.siteEngineering,
     targetDcAcRatio: selection?.targetDcAcRatio,
     moduleCountOverride: summary.panels > 0 ? summary.panels : config?.solar?.moduleCountOverride,
     module: {
@@ -46,8 +55,8 @@ export function getProposalEquipmentBasis(
       catalogId: selection?.inverterCatalogId,
       manufacturer: inverterManufacturer,
       model: selection?.inverterModel,
-      ratedAcKw: summary.inverterKw ?? summary.systemKw,
-      phase: config?.pricing?.connectionPhase,
+      ratedAcKw: targetAcKw,
+      phase: proposalInverterPhase(targetAcKw, selection?.inverterPhase ?? servicePhase),
     },
   };
 }
@@ -58,36 +67,70 @@ export function buildProposalEquipmentSnapshot(
   library: EquipmentLibrary = BUILT_IN_EQUIPMENT_LIBRARY,
   calculatedAt?: string
 ): EquipmentEngineeringSnapshot {
-  const basis = getProposalEquipmentBasis(pptInput, summary);
-  return calculateEquipmentEngineering({
+  return calculateProposalEquipmentBasis(getProposalEquipmentBasis(pptInput, summary), library, calculatedAt);
+}
+
+export function calculateProposalEquipmentBasis(
+  basis: ProposalEquipmentBasis,
+  library: EquipmentLibrary,
+  calculatedAt?: string
+): EquipmentEngineeringSnapshot {
+  const moduleProfile = resolveModuleProfile(library, basis.module);
+  const profiles = matchingInverterProfiles(library, basis.inverter);
+  const calculate = (inverter: ReturnType<typeof resolveInverterProfile>) => calculateEquipmentEngineering({
     ...basis,
-    module: resolveModuleProfile(library, basis.module),
-    inverter: resolveInverterProfile(library, basis.inverter),
+    module: moduleProfile,
+    inverter,
     calculatedAt,
   });
+
+  // Auto-pick a compatible model of the quoted make. An explicit compatible-by-nameplate
+  // selection returns one candidate and is evaluated as-is, including failures.
+  let firstDesign: EquipmentEngineeringSnapshot | undefined;
+  let indicativeDesign: EquipmentEngineeringSnapshot | undefined;
+  let usableDesign: EquipmentEngineeringSnapshot | undefined;
+  for (const profile of profiles) {
+    const design = calculate(profile);
+    firstDesign ??= design;
+    if (design.status === "verified") {
+      usableDesign = design;
+      break;
+    }
+    if (design.status === "indicative") indicativeDesign ??= design;
+  }
+  const snapshot = usableDesign ?? indicativeDesign ?? firstDesign ?? calculate(resolveInverterProfile(library, basis.inverter));
+  const connectionPhaseUpgradeRequired = basis.servicePhase === "single_phase" && snapshot.inverter.phase === "three_phase";
+  return {
+    ...snapshot,
+    proposalBasisKey: JSON.stringify(basis),
+    connectionPhaseUpgradeRequired,
+    warnings: connectionPhaseUpgradeRequired
+      ? [...snapshot.warnings, "The quote uses a three-phase inverter. Confirm the customer's three-phase grid connection or upgrade with the DISCOM."]
+      : snapshot.warnings,
+  };
 }
 
 export function proposalEquipmentSnapshotMatchesBasis(
   snapshot: EquipmentEngineeringSnapshot,
   basis: ProposalEquipmentBasis
 ): boolean {
+  const phase = proposalInverterPhase(basis.inverter.ratedAcKw, basis.inverter.phase);
+  if (snapshot.engineVersion !== EQUIPMENT_ENGINE_VERSION || (phase && snapshot.inverter.phase !== phase)) return false;
+  if (snapshot.proposalBasisKey) return snapshot.proposalBasisKey === JSON.stringify(basis);
   const matchesProfile = (
     profile: { id: string; manufacturer: string; model: string },
     selected: { catalogId?: string | null; manufacturer?: string | null; model?: string | null }
   ) => {
     if (selected.catalogId) return profile.id === selected.catalogId;
     const manufacturer = equipmentManufacturerKey(selected.manufacturer);
-    const modelKey = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     return (!manufacturer || manufacturer === "unspecified" || equipmentManufacturerKey(profile.manufacturer) === manufacturer) &&
-      (!selected.model || modelKey(profile.model) === modelKey(selected.model));
+      (!selected.model || equipmentModelKey(profile.model) === equipmentModelKey(selected.model));
   };
   return (
-    snapshot.engineVersion === EQUIPMENT_ENGINE_VERSION &&
     (basis.moduleCountOverride == null || snapshot.moduleCount === basis.moduleCountOverride) &&
     snapshot.module.watt === basis.module.watt &&
     Math.abs(snapshot.targetAcKw - basis.targetAcKw) < 0.001 &&
     matchesProfile(snapshot.module, basis.module) &&
-    matchesProfile(snapshot.inverter, basis.inverter) &&
-    (!basis.inverter.phase || snapshot.inverter.phase === basis.inverter.phase)
+    matchesProfile(snapshot.inverter, basis.inverter)
   );
 }

@@ -6,6 +6,7 @@
  */
 
 import type { ProposalData } from "@/lib/proposal-data";
+import { describeProposalInverter, describeProposalSiteInputs, describeProposalStrings } from "@/lib/proposal-electrical-display";
 import { formatEmeraldKw } from "./emerald-brand";
 import { emeraldMetric, resolveEmeraldPanelSpec } from "./emerald-live";
 import styles from "./Emerald.module.css";
@@ -217,8 +218,9 @@ function GenerationScene({
 }
 
 export function EmeraldArchitecture({ data, folio }: EmeraldArchitectureProps) {
-  const { copy } = useEmeraldLang();
-  const systemKw = Number(data.meta.systemKw) || 0;
+  const { copy, lang } = useEmeraldLang();
+  const equipment = data.engineering.equipment;
+  const systemKw = equipment?.inverter.ratedAcKw ?? data.meta.inverterKw ?? Number(data.meta.systemKw);
   const { modules, watt, dcKwp, panelItem, inverterItem } =
     resolveEmeraldPanelSpec(data);
   const ratio = systemKw > 0 && dcKwp > 0 ? dcKwp / systemKw : 0;
@@ -231,7 +233,7 @@ export function EmeraldArchitecture({ data, folio }: EmeraldArchitectureProps) {
   const steps = [
     { n: "01", title: copy.arch.stepSun, hint: copy.arch.stepSunHint },
     { n: "02", title: copy.arch.stepPanels, hint: copy.arch.stepPanelsHint(modules, watt) },
-    { n: "03", title: copy.arch.stepInverter, hint: copy.arch.stepInverterHint },
+    { n: "03", title: copy.arch.stepInverter, hint: describeProposalInverter(equipment, systemKw, lang === "hi") },
     { n: "04", title: copy.arch.stepHome, hint: copy.arch.stepHomeHint },
   ];
 
@@ -316,11 +318,10 @@ export function EmeraldArchitecture({ data, folio }: EmeraldArchitectureProps) {
             </div>
           ))}
         </div>
-        {panelBrand || inverterBrand ? (
-          <p className={styles.storyBrands}>
-            {[panelBrand, inverterBrand].filter(Boolean).join("  ·  ")}
-          </p>
-        ) : null}
+        <p className={styles.storyBrands}>
+          {[panelBrand, inverterBrand, describeProposalStrings(equipment, lang === "hi")].filter(Boolean).join("  ·  ")}
+          {equipment && <><br />{describeProposalSiteInputs(equipment, lang === "hi")}</>}
+        </p>
 
         <div className={styles.prMathBlock}>
           <div className={styles.prMathText}>

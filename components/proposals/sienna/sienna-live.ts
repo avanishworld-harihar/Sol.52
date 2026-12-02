@@ -3,6 +3,7 @@
  */
 
 import type { ProposalBillMonth, ProposalBomItem, ProposalData } from "@/lib/proposal-data";
+import { describeProposalInverter, describeProposalStrings } from "@/lib/proposal-electrical-display";
 import { RESIDENTIAL_ENGINEERING_STANDARDS } from "@/lib/proposal-engineering-metrics";
 import type { PremiumProposalPptInput } from "@/lib/proposal-ppt";
 import { recommendedTiltFromLatitude, resolveSiteLatitude } from "@/lib/proposal-site-geo";
@@ -142,13 +143,12 @@ const SIENNA_HW_CATALOG: Record<SiennaHwKind, SiennaHwCatalog> = {
     kind: "inverter",
     role: "String Inverter",
     title: "IEC 62109",
-    detail: "On-grid string inverter · dual MPPT · ≥97.5% max efficiency · IP65",
+    detail: "On-grid string inverter · final model per quotation",
     extraDetails: [
-      "≥97.5% max efficiency · IP65 outdoor enclosure · LCD display",
-      "Grid-tie sync · anti-islanding · IEC 62109",
+      "Electrical limits and enclosure rating follow the selected datasheet",
       "Remote monitoring (where applicable) · grid synchronization",
     ],
-    chips: ["10 Year", "Dual MPPT", "IP65", "IEC 62109"],
+    chips: [],
     accent: true,
   },
   structure: {
@@ -687,15 +687,14 @@ export function siennaHardwareRows(data: ProposalData): SiennaHardwareRow[] {
     panelCount > 0 && panelWatt > 0
       ? `${panelCount} modules × ${panelWatt} Wp — ${dcKwpLabel} kWp DC array`
       : null;
-  const inverterKwLine =
-    acKw > 0 ? `${acKw} kW on-grid string inverter · dual MPPT` : null;
+  const inverterKwLine = describeProposalInverter(data.engineering.equipment, data.meta.inverterKw ?? acKw);
 
   return [
     rowFromCatalog("panel", panel, {
       prependPoints: panelArrayLine ? [panelArrayLine] : undefined,
     }),
     rowFromCatalog("inverter", inverter, {
-      prependPoints: inverterKwLine ? [inverterKwLine] : undefined,
+      prependPoints: [inverterKwLine, describeProposalStrings(data.engineering.equipment)],
     }),
     rowFromCatalog("structure", structure),
     rowFromCatalog("dcdb", dcdbItem, {

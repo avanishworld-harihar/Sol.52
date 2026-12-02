@@ -7,6 +7,7 @@ import type { PremiumProposalPptInput } from "@/lib/proposal-ppt";
 import { normalizeBrandCompareSelection, resolveBrandCompareSnapshot } from "@/lib/brand-compare-helpers";
 import { resolveProposalBankDetails, resolveProposalBrandConfig, resolveProposalBrandPresentation } from "@/lib/proposal-branding-settings";
 import { SQ_FT_PER_SQ_M } from "@/lib/equipment-engineering";
+import { describeProposalSiteInputs } from "@/lib/proposal-electrical-display";
 import { formatInr } from "@/components/proposals/_shared/formatters";
 import { buildAtelierProposalPdf, downloadPdfFile } from "./atelier-proposal-pdf";
 import { atelierBillOtherCharges, atelierBillRows, atelierBillTotals, atelierFinancing, atelierProtectionLines } from "./atelier-proposal-details";
@@ -273,6 +274,7 @@ export function AtelierRenderer({ data, installerLogoUrl, pptInput, billAuditBac
           {t("Calculated string voltage", "स्ट्रिंग वोल्टेज की गणना")} · {t("Maximum when cold", "ठंड में अधिकतम")} {num(design.maxStringVocColdV, 1)} V
           {" · "}{t("Min. hot operating voltage", "गर्मी में न्यूनतम ऑपरेटिंग वोल्टेज")} {num(design.minStringVmpHotV, 1)} V
         </p>}
+        {design && <p className={styles.note}>{describeProposalSiteInputs(design, hi)}</p>}
       </>,
     },
     {

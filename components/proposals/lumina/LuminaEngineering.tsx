@@ -3,6 +3,7 @@
 import type { CSSProperties } from "react";
 import type { ProposalData } from "@/lib/proposal-data";
 import type { PremiumProposalPptInput } from "@/lib/proposal-ppt";
+import { describeProposalInverter, describeProposalStrings } from "@/lib/proposal-electrical-display";
 import styles from "./Lumina.module.css";
 import { luminaArenaLayout } from "./lumina-arena";
 import { LuminaDocFooter } from "./lumina-brand";
@@ -47,9 +48,9 @@ export function LuminaEngineering({
           : copy.engineering.roofAreaEmpty,
     },
     {
-      label: copy.engineering.shadow,
-      value: copy.engineering.shadowValue,
-      caption: copy.engineering.shadowCaption,
+      label: lang === "hi" ? "स्ट्रिंग प्लान" : "String plan",
+      value: describeProposalStrings(data.engineering.equipment, lang === "hi"),
+      caption: describeProposalInverter(data.engineering.equipment, eng.acKw, lang === "hi"),
     },
   ];
 

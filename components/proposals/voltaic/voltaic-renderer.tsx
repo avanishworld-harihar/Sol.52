@@ -802,6 +802,9 @@ export function VoltaicRenderer({
               ? (isHi ? "उपकरण संयोजन की समीक्षा ज़रूरी" : "Equipment compatibility review required")
               : equipmentBasis}</span>
             {!electricalReady && <p>{isHi ? "अंतिम स्ट्रिंग आवंटन की पुष्टि बाकी है।" : "Final string allocation is pending."}</p>}
+            {eng.equipment.connectionPhaseUpgradeRequired && <p>{isHi
+              ? "तीन-फेज़ इन्वर्टर के लिए साइट कनेक्शन और DISCOM अपग्रेड की पुष्टि करें।"
+              : "Confirm a three-phase grid connection or DISCOM upgrade for this inverter."}</p>}
             {d.status === "invalid" && eng.equipment.errors[0] && <p>{eng.equipment.errors[0]}</p>}
           </div>
         </VoltaicSheet>

@@ -1,5 +1,5 @@
 import { calculateEquipmentEngineering, type EquipmentEngineeringSnapshot, type InverterProfile } from "@/lib/equipment-engineering";
-import type { EquipmentLibrary } from "@/lib/equipment-library";
+import { equipmentManufacturerKey, type EquipmentLibrary } from "@/lib/equipment-library";
 
 export type InverterRecommendation = {
   inverter: InverterProfile;
@@ -7,7 +7,7 @@ export type InverterRecommendation = {
 };
 
 function sameManufacturer(a: string, b: string): boolean {
-  return a.trim().toLocaleLowerCase() === b.trim().toLocaleLowerCase();
+  return equipmentManufacturerKey(a) === equipmentManufacturerKey(b);
 }
 
 function candidateDesign(current: EquipmentEngineeringSnapshot, inverter: InverterProfile): InverterRecommendation {
@@ -18,6 +18,7 @@ function candidateDesign(current: EquipmentEngineeringSnapshot, inverter: Invert
       moduleCountOverride: current.moduleCount,
       module: current.module,
       inverter,
+      siteInputs: current.site?.inputs,
       calculatedAt: current.calculatedAt,
     }),
   };
@@ -42,6 +43,8 @@ export function recommendCompatibleInverters(
       inverter.id !== current.inverter.id &&
       inverter.verification === "verified" &&
       (inverter.source.kind === "manufacturer_datasheet" || inverter.source.kind === "manufacturer_page") &&
+      (inverter.gridConnectionVoltageV ?? 0) <= 500 &&
+      (inverter.application !== "hybrid" || current.inverter.application === "hybrid") &&
       inverter.phase === phase &&
       nearbyRating(current, inverter)
     )
@@ -53,7 +56,9 @@ export function recommendCompatibleInverters(
       if (sameBrandDifference) return sameBrandDifference;
       const ratingDifference = Math.abs(a.inverter.ratedAcKw - current.targetAcKw) -
         Math.abs(b.inverter.ratedAcKw - current.targetAcKw);
-      return ratingDifference || a.inverter.manufacturer.localeCompare(b.inverter.manufacturer);
+      const polycabPriority = Number(sameManufacturer(b.inverter.manufacturer, "Polycab")) -
+        Number(sameManufacturer(a.inverter.manufacturer, "Polycab"));
+      return ratingDifference || polycabPriority || a.inverter.manufacturer.localeCompare(b.inverter.manufacturer);
     })
     .slice(0, 4);
 }
@@ -72,6 +77,8 @@ export function recommendSameBrandModelsToCheck(
       sameManufacturer(inverter.manufacturer, current.inverter.manufacturer) &&
       inverter.verification !== "verified" &&
       (inverter.source.kind === "manufacturer_datasheet" || inverter.source.kind === "manufacturer_page") &&
+      (inverter.gridConnectionVoltageV ?? 0) <= 500 &&
+      (inverter.application !== "hybrid" || current.inverter.application === "hybrid") &&
       inverter.phase === phase && nearbyRating(current, inverter)
     )
     .map((inverter) => candidateDesign(current, inverter))
@@ -85,6 +92,7 @@ export function recommendSameBrandModelsToCheck(
 export function explainEngineeringInHindi(design: EquipmentEngineeringSnapshot): string {
   if (design.status !== "invalid") return "";
   const { module, inverter, moduleCount } = design;
+  const operatingCurrent = design.site?.designStringOperatingA ?? module.impA;
   const label = `${moduleCount} × ${module.watt} W पैनल`;
   const inputs = inverter.mpptInputs ?? Array.from({ length: inverter.mpptCount }, () => ({
     strings: inverter.stringsPerMppt,
@@ -98,11 +106,11 @@ export function explainEngineeringInHindi(design: EquipmentEngineeringSnapshot):
       "maxInputCurrentPerStringA" in input && typeof input.maxInputCurrentPerStringA === "number"
         ? input.maxInputCurrentPerStringA : Number.POSITIVE_INFINITY
     ),
-  })).find(({ limit }) => module.impA > limit);
+  })).find(({ limit }) => operatingCurrent > limit);
   if (design.stringCount === 0 && currentLimited) {
     const { index, limit } = currentLimited;
     return `${label} को ${inverter.manufacturer} ${inverter.model} से जोड़ने की सुरक्षित string योजना नहीं बन रही। ` +
-      `इसके MPPT ${index + 1} की करंट सीमा ${limit} A है, जबकि एक पैनल का काम करने वाला करंट ${module.impA} A है। ` +
+      `इसके MPPT ${index + 1} की करंट सीमा ${limit} A है, जबकि स्ट्रिंग का डिज़ाइन ऑपरेटिंग करंट ${operatingCurrent} A है। ` +
       `बाकी उपलब्ध inputs भी सभी ${moduleCount} पैनल नहीं संभाल पा रहे। नीचे जाँचा हुआ विकल्प चुनें।`;
   }
   if (design.stringCount === 0) {

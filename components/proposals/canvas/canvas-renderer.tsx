@@ -793,8 +793,8 @@ export function CanvasProposalRenderer({
                   : (isHi ? "OEM अनुसार" : "As per OEM")}
                 insight={
                   isHi
-                    ? "डुअल MPPT छाया में भी ट्रैकिंग बनाए रखता है।"
-                    : "Dual MPPT keeps tracking strong under partial shade."
+                    ? "मॉडल और लिखित OEM वारंटी के अनुसार।"
+                    : "Coverage follows the selected model and written OEM warranty."
                 }
                 tone="positive"
               />

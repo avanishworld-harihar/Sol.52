@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { siteEngineeringInputsSchema } from "@/lib/equipment-engineering";
 import { PANEL_CATALOG, DEFAULT_PANEL_TECHNOLOGY } from "@/lib/commercial-panel-catalog";
 import { computeGrossSystemCostInr } from "@/lib/solar-engine";
 import { defaultResidentialTrackCompare } from "@/lib/residential-track-compare";
@@ -88,6 +89,7 @@ export const residentialEquipmentSelectionSchema = z.object({
   moduleModel: z.string().max(160).optional(),
   inverterCatalogId: z.string().max(120).optional(),
   inverterModel: z.string().max(160).optional(),
+  inverterPhase: residentialConnectionPhaseSchema.optional(),
   targetDcAcRatio: z.number().min(1).max(2).optional(),
 });
 
@@ -189,6 +191,7 @@ export const residentialProposalConfigSchema = z.object({
   protectionBrands: residentialProtectionBrandsSchema.optional(),
   /** Exact module + inverter models selected from the online engineering library. */
   equipmentSelection: residentialEquipmentSelectionSchema.optional(),
+  siteEngineering: siteEngineeringInputsSchema.optional(),
   /** Per-brand DCR + Non-DCR kW tier catalog (manual plant gross per row). */
   brandCatalog: residentialBrandCatalogSchema.optional(),
   /** Side-by-side Non-DCR vs DCR gross prices (shared kW rows) for web proposal */

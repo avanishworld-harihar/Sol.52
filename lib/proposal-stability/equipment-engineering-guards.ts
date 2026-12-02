@@ -10,7 +10,9 @@ import { BUILT_IN_EQUIPMENT_LIBRARY, resolveInverterProfile, resolveModuleProfil
 import { parseInverterDatasheetText, parseModuleDatasheetText } from "@/lib/equipment-datasheet-parser";
 import { moduleCountForPlant } from "@/lib/commercial-bom-panels";
 import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
-import { proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
+import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
+import { summarizeProposalDeck } from "@/lib/proposal-ppt";
+import { CURRENT_POLYCAB_GRID_TIE_MODELS, CURRENT_POLYCAB_HYBRID_MODELS } from "@/lib/equipment-catalog-inverters";
 import { buildGoldenBom } from "@/lib/executive-premium-editorial/golden-quote-details";
 import { defaultLineItemsFromSeed } from "@/lib/proposal-pricing-lines";
 import { defaultResidentialConfig } from "@/lib/residential-requirements-schema";
@@ -202,7 +204,7 @@ export function validateEquipmentEngineeringGuards(): string[] {
       ...BUILT_IN_EQUIPMENT_LIBRARY,
       inverters: [...BUILT_IN_EQUIPMENT_LIBRARY.inverters, sameBrandFixture],
     }, incompatible, "three_phase");
-    if (sameBrandFirst[0]?.inverter.id !== sameBrandFixture.id) {
+    if (sameBrandFirst[0]?.inverter.manufacturer !== "Polycab") {
       errors.push("[equipment-engineering] a verified compatible model of the selected brand must rank first");
     }
   }
@@ -238,15 +240,109 @@ export function validateEquipmentEngineeringGuards(): string[] {
     errors.push("[equipment-engineering] 21 modules should exceed the verified Polycab string capacity");
   }
 
-  for (const manufacturer of ["Polycab", "Waaree", "Havells", "Vesole", "Luminous"]) {
+  for (const manufacturer of ["Waaree", "Vesole", "Luminous"]) {
     const profile = resolveInverterProfile(BUILT_IN_EQUIPMENT_LIBRARY, {
       manufacturer,
       ratedAcKw: 5,
       phase: "single_phase",
     });
-    if (profile.manufacturer !== manufacturer || profile.verification !== "indicative") {
+    if (profile.manufacturer.toLowerCase() !== manufacturer.toLowerCase() || profile.verification !== "indicative") {
       errors.push(`[equipment-engineering] ${manufacturer} 5 kW design envelope is unavailable`);
     }
+  }
+
+  const polycab5 = resolveInverterProfile(BUILT_IN_EQUIPMENT_LIBRARY, { manufacturer: "Polycab", ratedAcKw: 5, phase: "single_phase" });
+  if (polycab5.verification !== "verified" || polycab5.phase !== "single_phase" ||
+      CURRENT_POLYCAB_GRID_TIE_MODELS.length !== 38 || CURRENT_POLYCAB_HYBRID_MODELS.length !== 9 ||
+      BUILT_IN_EQUIPMENT_LIBRARY.inverters.some((entry) => entry.source.kind === "design_envelope")) {
+    errors.push("[equipment-engineering] official Polycab model coverage must replace synthetic inverter options");
+  }
+  const polycab5ThreePhase = resolveInverterProfile(BUILT_IN_EQUIPMENT_LIBRARY, { manufacturer: "Polycab", ratedAcKw: 5, phase: "three_phase" });
+  const polycab55SinglePhase = CURRENT_POLYCAB_GRID_TIE_MODELS.find((entry) => entry.ratedAcKw === 5.5 && entry.phase === "single_phase");
+  const invalidSinglePhase = polycab55SinglePhase && calculateEquipmentEngineering({
+    targetAcKw: 5.5, moduleCountOverride: 9, module: waaree580, inverter: polycab55SinglePhase,
+  });
+  if (polycab5ThreePhase.phase !== "three_phase" || polycab5ThreePhase.verification !== "verified" ||
+      invalidSinglePhase?.status !== "invalid" || invalidSinglePhase.mpptAssignments.length ||
+      [5.01, 5.5, 6, 8, 10].some((ratedAcKw) =>
+        resolveInverterProfile(BUILT_IN_EQUIPMENT_LIBRARY, { manufacturer: "Polycab", ratedAcKw, phase: "single_phase" }).phase !== "three_phase"
+      )) {
+    errors.push("[equipment-engineering] 5 kW must support either inverter phase while every rating above 5 kW requires three-phase");
+  }
+  const quote10 = {
+    customerName: "10 kW three-phase guard", location: "Satna", systemKw: 10,
+    yearlyBill: 0, afterSolar: 0, saving: 0, paybackYears: 0, monthlyUnits: emptyMonthlyUnits(),
+    residentialConfig: {
+      ...defaultResidentialConfig(10),
+      solar: { ...defaultResidentialConfig(10).solar, watt: 700, brand: "Waaree" },
+      inverterBrandOptions: [{ brand: "Polycab" }],
+      equipmentSelection: { moduleCatalogId: waaree700.id, inverterCatalogId: polycab5.id, inverterModel: polycab5.model },
+      pricing: { connectionPhase: "single_phase" as const },
+    },
+  };
+  const quoteSummary = summarizeProposalDeck(quote10);
+  const fiveKw = defaultResidentialConfig(5).solar;
+  const chosenPhase = (phase: "single_phase" | "three_phase") => {
+    const input = {
+      ...quote10,
+      systemKw: 5,
+      residentialConfig: { ...quote10.residentialConfig,
+        solar: { ...fiveKw, watt: 580, brand: "Waaree" },
+        equipmentSelection: { inverterPhase: phase },
+      },
+    };
+    return buildProposalEquipmentSnapshot(input, summarizeProposalDeck(input));
+  };
+  const chosenSinglePhase = chosenPhase("single_phase");
+  const chosenThreePhase = chosenPhase("three_phase");
+  if (chosenSinglePhase.inverter.phase !== "single_phase" || chosenThreePhase.inverter.phase !== "three_phase" ||
+      chosenSinglePhase.connectionPhaseUpgradeRequired || !chosenThreePhase.connectionPhaseUpgradeRequired) {
+    errors.push("[equipment-engineering] explicit 5 kW inverter phase must stay separate from the customer's service phase");
+  }
+  const autoTen = buildProposalEquipmentSnapshot(quote10, quoteSummary);
+  const exactSm2 = buildProposalEquipmentSnapshot({
+    ...quote10,
+    residentialConfig: { ...quote10.residentialConfig, equipmentSelection: {
+      moduleCatalogId: waaree700.id, inverterCatalogId: "polycab-psit-10k-sm2", inverterModel: "PSIT-10K-SM2",
+    } },
+  }, quoteSummary);
+  const perMpptCapped = calculateEquipmentEngineering({
+    targetAcKw: 10, moduleCountOverride: 18, module: waaree580,
+    inverter: {
+      ...exactSm2.inverter,
+      mpptInputs: exactSm2.inverter.mpptInputs?.map((input) => ({ ...input, maxPvPowerKw: 5 })),
+    },
+  });
+  if (autoTen.inverter.phase !== "three_phase" || autoTen.inverter.model !== "PSIT-10K-SM1R2" ||
+      !autoTen.connectionPhaseUpgradeRequired || autoTen.stringSizes.join("+") !== "15" ||
+      exactSm2.status !== "invalid" || exactSm2.mpptAssignments.length || perMpptCapped.status !== "invalid" ||
+      proposalEquipmentSnapshotMatchesBasis({
+        ...autoTen, inverter: { ...autoTen.inverter, phase: "single_phase" },
+      }, getProposalEquipmentBasis(quote10, quoteSummary))) {
+    errors.push("[equipment-engineering] 10 kW must use three-phase and check exact model voltage, current and per-MPPT PV limits");
+  }
+  const withSurvey = {
+    ...quote10,
+    residentialConfig: {
+      ...quote10.residentialConfig,
+      siteEngineering: { minCellTempC: -10, maxCellTempC: 85, rearCurrentGainPct: 0, usableRoofAreaSqFt: 450 },
+    },
+  };
+  const surveyedDesign = buildProposalEquipmentSnapshot(withSurvey, quoteSummary);
+  const higherGain = buildProposalEquipmentSnapshot({
+    ...withSurvey,
+    residentialConfig: {
+      ...withSurvey.residentialConfig,
+      siteEngineering: { ...withSurvey.residentialConfig.siteEngineering, rearCurrentGainPct: 18 },
+    },
+  }, quoteSummary);
+  if (surveyedDesign.site?.temperaturesFromSite !== true || surveyedDesign.site.roofAreaCheck !== "below_estimate" ||
+      surveyedDesign.moduleVocColdV <= autoTen.moduleVocColdV || surveyedDesign.moduleVmpHotV >= autoTen.moduleVmpHotV ||
+      surveyedDesign.site.designStringShortCircuitA <= waaree700.iscA * 1.25 ||
+      higherGain.status !== "invalid" || higherGain.mpptAssignments.length ||
+      !higherGain.errors.some((message) => message.includes("20.4 A")) ||
+      proposalEquipmentSnapshotMatchesBasis(autoTen, getProposalEquipmentBasis(withSurvey, quoteSummary))) {
+    errors.push("[equipment-engineering] site temperature, rear current and roof survey must drive the shared quote calculation");
   }
 
   for (const manufacturer of ["Vikram Solar", "RenewSys", "LONGi", "Jinko Solar"]) {
@@ -273,6 +369,13 @@ export function validateEquipmentEngineeringGuards(): string[] {
   );
   if (inverterExtraction.patch.mpptMaxV !== 560 || inverterExtraction.patch.startupVoltageV !== 50) {
     errors.push("[equipment-engineering] inverter datasheet extraction failed");
+  }
+  const aggregateCurrent = parseInverterDatasheetText(
+    "SG5.0RS-L Max. PV input current 32 A (16 A /16 A) Max. DC short-circuit current 40 A (20 A /20 A)",
+    sungrow5
+  );
+  if (aggregateCurrent.patch.maxInputCurrentPerMpptA != null || aggregateCurrent.patch.maxShortCircuitCurrentPerMpptA != null) {
+    errors.push("[equipment-engineering] aggregate OEM currents must not be interpreted as per-MPPT ratings");
   }
   return errors;
 }
