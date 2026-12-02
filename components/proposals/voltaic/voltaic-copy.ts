@@ -322,7 +322,7 @@ export function getVoltaicCopy(lang: VoltaicLang) {
         imp: hi ? "अधिकतम पावर धारा (Imp)" : "Max-power current (Imp)",
         tempCoeff: hi ? "Voc तापमान गुणांक" : "Voc temperature coefficient",
         eff: hi ? "मॉड्यूल दक्षता" : "Module efficiency",
-        degradation: hi ? "वार्षिक ह्रास" : "Annual degradation",
+        degradation: hi ? "पावर वारंटी · ह्रास सीमा" : "Power warranty · degradation limits",
         cells: hi ? "सेल विन्यास" : "Cell configuration",
         acOut: hi ? "AC आउटपुट" : "AC output",
         mppt: hi ? "MPPT ट्रैकर" : "MPPT trackers",

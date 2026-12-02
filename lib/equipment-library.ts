@@ -62,6 +62,7 @@ const waareeBin03Modules: PvModuleProfile[] = [
   widthMm: 1_303,
   heightMm: 2_384,
   cells: "132 half-cut",
+  performanceWarranty: { firstYearPct: 99, termYears: 30, termEndPct: 87.4 },
   verification: "verified",
   revision: 2,
   source: { kind: "manufacturer_datasheet", url: WAAREE_BIN03_SOURCE },
@@ -99,6 +100,7 @@ const waareeBin08Modules: PvModuleProfile[] = waareeBin08Rows.map(
     widthMm: 1_134,
     heightMm: 2_278,
     cells: "144 half-cut",
+    performanceWarranty: { firstYearPct: 99, termYears: 30, termEndPct: 87.4 },
     verification: "verified",
     revision: 1,
     source: { kind: "manufacturer_datasheet", url: WAAREE_BIN08_SOURCE },
@@ -173,6 +175,12 @@ const sungrowSg5RsL: InverterProfile = {
   maxInputCurrentPerMpptA: 16,
   maxShortCircuitCurrentPerMpptA: 20,
   maxDcAcRatio: 1.5,
+  datasheetDetails: {
+    peakEfficiencyPct: 97.9,
+    ingressProtection: "IP65",
+    antiIslandingStandard: "IEC 62116",
+    monitoring: "WLAN · iSolarCloud",
+  },
   verification: "verified",
   revision: 1,
   source: {

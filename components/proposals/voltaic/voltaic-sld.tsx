@@ -84,8 +84,8 @@ export function VoltaicSld({
   acVolts: number;
   acCurrentA: number;
 }) {
-  const shown = Math.min(3, design.strings.length);
-  if (design.status === "invalid" || shown === 0) return null;
+  const strings = design.strings.length > 0 ? design.strings.slice(0, 3) : [{ mppt: null, modules: null }];
+  const shown = strings.length;
   const rowGap = ROW_GAP;
   const firstRowY = FIRST_ROW_Y;
 
@@ -107,23 +107,36 @@ export function VoltaicSld({
       <text x="316" y={ZONE_Y + 14} className={styles.voltaicSldZoneAc}>{labels.acSide}</text>
 
       {/* Each string keeps its assigned inverter input. */}
-      <rect x={ISO_X - 18} y={firstRowY - 20} width={FUSE_X + 32 - ISO_X + 18} height={(shown - 1) * rowGap + 40}
+      <rect x={ISO_X - 18} y={firstRowY - 20} width={FUSE_X + 32 - ISO_X + 18} height={(shown - 1) * rowGap + 74}
         rx="3" fill="none" stroke="#5FC8F5" strokeWidth="1" strokeDasharray="5 4" />
       <text x={ISO_X - 18} y={CAPTION_Y} className={styles.voltaicSldBox}>{labels.dcdb}</text>
       <text x={MOD_X} y={CAPTION_Y} className={styles.voltaicSldMicro}>{labels.array}</text>
 
-      {design.strings.slice(0, shown).map(({ mppt, modules }, index) => {
+      <text x={ISO_X - 5} y={CAPTION_Y + 14} className={styles.voltaicSldMicro}>{labels.isolator}</text>
+      <text x={FUSE_X + 15} y={CAPTION_Y + 14} className={styles.voltaicSldMicro} textAnchor="middle">{labels.fuse}</text>
+      {strings.map(({ mppt, modules }, index) => {
         const y = firstRowY + index * rowGap;
         const bendX = INV_X - 12 - index * 11;
         const portY = BUS_Y - 18 + index * 16;
         return (
-          <g key={index} data-string-mppt={mppt}>
+          <g key={index} data-string-mppt={mppt ?? undefined}>
             <rect x={MOD_X} y={y - 12} width={MOD_W} height="24" fill="none" stroke="#7FD8FF" strokeWidth="1.3" />
             <line x1={MOD_X} y1={y + 12} x2={MOD_X + MOD_W} y2={y - 12} stroke="#7FD8FF" strokeWidth="1" />
-            <text x={MOD_X} y={y + 26} className={styles.voltaicSldMicro}>S{index + 1} · {modules} PV</text>
-            <path d={`M${MOD_X + MOD_W},${y} H${bendX} V${portY} H${INV_X}`}
+            <text x={MOD_X} y={y + 26} className={styles.voltaicSldMicro}>{modules == null ? labels.string : `S${index + 1} · ${modules} PV`}</text>
+            <path d={`M${MOD_X + MOD_W},${y} H${ISO_X} M${ISO_X + 22},${y} H${FUSE_X + 26} H${bendX} V${portY} H${INV_X}`}
               fill="none" stroke="#7FD8FF" strokeWidth="1.3" />
-            <text x={FUSE_X + 36} y={y - 8} className={styles.voltaicSldMicro}>MPPT {mppt}</text>
+            <circle cx={ISO_X} cy={y} r="2.2" fill="#0A2E52" stroke="#7FD8FF" />
+            <path d={`M${ISO_X},${y} l18,-9`} stroke="#7FD8FF" strokeWidth="1.3" />
+            <circle cx={ISO_X + 22} cy={y} r="2.2" fill="#0A2E52" stroke="#7FD8FF" />
+            <rect x={FUSE_X} y={y - 6} width="26" height="12" fill="none" stroke="#7FD8FF" />
+            {mppt != null && <text x={FUSE_X + 32} y={y - 8} className={styles.voltaicSldMicro}>MPPT {mppt}</text>}
+            {index === shown - 1 && <>
+              <path d={`M${FUSE_X + 13},${y + 6} v21`} stroke="#7FD8FF" />
+              <rect x={FUSE_X + 7} y={y + 12} width="12" height="12" fill="#0A2E52" stroke="#7FD8FF" />
+              <path d={`M${FUSE_X + 10},${y + 22} l6,-8`} stroke="#7FD8FF" />
+              <text x={FUSE_X + 23} y={y + 21} className={styles.voltaicSldMicro}>{labels.spd}</text>
+              <Earth x={FUSE_X + 13} y={y + 34} />
+            </>}
           </g>
         );
       })}
@@ -183,9 +196,10 @@ export function VoltaicSld({
       <path d={`M${GRID_X - 9},${BUS_Y + 3} q4.5,-9 9,0 q4.5,9 9,0`} fill="none" stroke="#FFB48C" strokeWidth="1.5" />
       <text x={GRID_X} y={BUS_Y + 50} className={styles.voltaicSldBoxAc} textAnchor="middle">{labels.grid}</text>
 
-      {/* ── House loads, tapped at the ACDB and dropped clear of the bus ── */}
-      <line x1={ACDB_X + ACDB_W / 2} y1={BUS_Y + 34} x2={ACDB_X + ACDB_W / 2} y2={BUS_Y + 54} stroke="#FFB48C" strokeWidth="1.4" />
-      <g transform={`translate(${ACDB_X + ACDB_W / 2} ${BUS_Y + 68})`}>
+      {/* The house branch connects to the customer side of the meter. */}
+      <circle cx={ACDB_X + ACDB_W + 14} cy={BUS_Y} r="2.4" fill="#FFB48C" />
+      <path d={`M${ACDB_X + ACDB_W + 14},${BUS_Y} v34 h-34 v24`} fill="none" stroke="#FFB48C" strokeWidth="1.4" />
+      <g transform={`translate(${ACDB_X + ACDB_W - 20} ${BUS_Y + 68})`}>
         <path d="M-16,4 L0,-10 L16,4 L16,16 L-16,16 Z" fill="none" stroke="#FFB48C" strokeWidth="1.4" />
         <text x="0" y="30" className={styles.voltaicSldBoxAc} textAnchor="middle">{labels.loads}</text>
       </g>

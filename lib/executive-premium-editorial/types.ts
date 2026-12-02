@@ -25,7 +25,9 @@ export type EditorialEmiRow = {
 };
 
 export type EditorialBomRow = {
+  group?: "equipment" | "balance" | "additional";
   name: string;
+  quantity?: string;
   spec: string;
   brand: string;
   warranty: string;
@@ -116,6 +118,8 @@ export type EditorialEngineeringModel = {
     moduleSelected: boolean;
     inverterSelected: boolean;
     roofSpace: ReturnType<typeof import("@/lib/equipment-engineering").calculateEquipmentRoofSpace>;
+    site: { location?: string; mounting?: string; tilt?: string; tiltRecommended?: boolean; rowSpacing?: string };
+    cable: { dcRun?: string; acRun?: string; dcSize?: string; dcDrop?: string; inverterLocation?: string };
   };
 };
 

@@ -14,6 +14,7 @@ import { ATELIER_PROPOSAL_PRESET_ID } from "@/lib/atelier-proposal-lock";
 import { GOLDEN_PROPOSAL_PRESET_ID } from "@/lib/golden-proposal-lock";
 import { getGoldenSolarWeights } from "@/lib/executive-premium-editorial/golden-solar-weights";
 import { getEquipmentLibrary } from "@/lib/equipment-library-store";
+import { readOrgBrandingSettings } from "@/lib/org-branding-store";
 import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
 import { ProposalWatermarkShell } from "@/components/proposals/proposal-watermark-shell";
 import { ProposalRenderer } from "@/components/proposals/ProposalRenderer";
@@ -72,7 +73,7 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const siteImages = Array.isArray(rawPptInput?.siteImages)
     ? (rawPptInput?.siteImages as string[])
     : undefined;
-  const installerLogoUrl =
+  let installerLogoUrl =
     typeof rawPptInput?.installerLogoUrl === "string"
       ? (rawPptInput?.installerLogoUrl as string)
       : undefined;
@@ -103,6 +104,14 @@ export default async function PublicProposalPage({ params }: PageProps) {
       resolvedPresetId: presetId,
       status: presetResolution.status,
     });
+  }
+
+  if (presetId === GOLDEN_PROPOSAL_PRESET_ID && orgId && !installerLogoUrl?.trim()) {
+    const branding = await readOrgBrandingSettings(orgId);
+    if (branding.ok && branding.record?.settings.installerLogoUrl.trim()) {
+      installerLogoUrl = branding.record.settings.installerLogoUrl;
+      mergedInput = { ...mergedInput, installerLogoUrl };
+    }
   }
 
   const leadId = proposal.lead_id?.trim() ? proposal.lead_id.trim() : null;

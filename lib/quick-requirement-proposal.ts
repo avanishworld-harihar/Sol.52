@@ -1,5 +1,9 @@
 import { emptyMonthlyUnits } from "@/lib/bill-parse";
+import { equipmentManufacturerKey, resolveInverterProfile, resolveModuleProfile } from "@/lib/equipment-library";
+import { getEquipmentLibrary } from "@/lib/equipment-library-store";
+import { GOLDEN_PROPOSAL_PRESET_ID } from "@/lib/golden-proposal-lock";
 import { getInstallerRateCard } from "@/lib/installer-rate-card-store";
+import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis } from "@/lib/proposal-equipment-snapshot";
 import { defaultLineItemsFromSeed } from "@/lib/proposal-pricing-lines";
 import type { ProposalPricingInsert } from "@/lib/proposal-pricing-merge";
 import {
@@ -101,6 +105,42 @@ export async function buildQuickRequirementProposal(
   };
 
   const summary = summarizeProposalDeck(pptInput);
+  if (presetId === GOLDEN_PROPOSAL_PRESET_ID || presetId === "residential_voltaic" ||
+      pptInput.galleryThemeKey === "golden" || pptInput.galleryThemeKey === "voltaic") {
+    const library = await getEquipmentLibrary();
+    const saved = catalog?.equipmentDefaults?.equipmentSelection;
+    if (saved) {
+      const basis = getProposalEquipmentBasis(pptInput, summary);
+      const moduleProfile = resolveModuleProfile(library, {
+        ...basis.module, catalogId: saved.moduleCatalogId, model: saved.moduleModel,
+      });
+      const inverterProfile = resolveInverterProfile(library, {
+        ...basis.inverter, catalogId: saved.inverterCatalogId, model: saved.inverterModel,
+      });
+      const savedModuleMatches = (saved.moduleCatalogId || saved.moduleModel) &&
+        (!saved.moduleCatalogId || saved.moduleCatalogId === moduleProfile.id) &&
+        library.modules.some((entry) => entry.id === moduleProfile.id) &&
+        moduleProfile.watt === basis.module.watt &&
+        equipmentManufacturerKey(moduleProfile.manufacturer) === equipmentManufacturerKey(basis.module.manufacturer);
+      const savedInverterMatches = (saved.inverterCatalogId || saved.inverterModel) &&
+        (!saved.inverterCatalogId || saved.inverterCatalogId === inverterProfile.id) &&
+        library.inverters.some((entry) => entry.id === inverterProfile.id) &&
+        Math.abs(inverterProfile.ratedAcKw - basis.inverter.ratedAcKw) < 0.001 &&
+        (!basis.inverter.phase || inverterProfile.phase === basis.inverter.phase) &&
+        equipmentManufacturerKey(inverterProfile.manufacturer) === equipmentManufacturerKey(basis.inverter.manufacturer);
+      if (savedModuleMatches || savedInverterMatches) {
+        residentialConfig = {
+          ...residentialConfig,
+          equipmentSelection: {
+            ...(savedModuleMatches ? { moduleCatalogId: moduleProfile.id, moduleModel: moduleProfile.model } : {}),
+            ...(savedInverterMatches ? { inverterCatalogId: inverterProfile.id, inverterModel: inverterProfile.model } : {}),
+          },
+        };
+        pptInput.residentialConfig = normalizeResidentialConfig(residentialConfig);
+      }
+    }
+    pptInput.equipmentEngineeringSnapshot = buildProposalEquipmentSnapshot(pptInput, summary, library);
+  }
   const grossWithPhase = breakdown.grossInr + breakdown.phaseSurchargeInr;
   const w = Math.round(residentialConfig.solar.plantCapacityKw * 1000);
   const pricePerWatt = w > 0 ? Math.round((breakdown.grossInr / w) * 10000) / 10000 : 0;

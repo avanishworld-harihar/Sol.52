@@ -5,12 +5,16 @@ import {
   calculateEquipmentRoofSpace,
   SQ_FT_PER_SQ_M,
 } from "@/lib/equipment-engineering";
+import { emptyMonthlyUnits } from "@/lib/bill-parse";
 import { BUILT_IN_EQUIPMENT_LIBRARY, resolveInverterProfile, resolveModuleProfile } from "@/lib/equipment-library";
 import { parseInverterDatasheetText, parseModuleDatasheetText } from "@/lib/equipment-datasheet-parser";
 import { moduleCountForPlant } from "@/lib/commercial-bom-panels";
 import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
 import { proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
-import { buildVoltaicEngineering, voltaicMonthlyGenerationUnits } from "@/components/proposals/voltaic/voltaic-live";
+import { buildGoldenBom } from "@/lib/executive-premium-editorial/golden-quote-details";
+import { defaultLineItemsFromSeed } from "@/lib/proposal-pricing-lines";
+import { defaultResidentialConfig } from "@/lib/residential-requirements-schema";
+import { buildVoltaicEngineering, voltaicDatasheetDetails, voltaicMonthlyGenerationUnits } from "@/components/proposals/voltaic/voltaic-live";
 import { MOCK_ZENITH_DATA } from "@/components/proposals/zenith/mock-zenith-data";
 
 export function validateEquipmentEngineeringGuards(): string[] {
@@ -74,6 +78,31 @@ export function validateEquipmentEngineeringGuards(): string[] {
   if (verified.requiredRoofAreaSqFt <= 0 || verified.requiredRoofAreaM2 <= 0) {
     errors.push("[equipment-engineering] shared roof-area calculation is missing");
   }
+  const goldenBom = buildGoldenBom({
+    customerName: "Golden guard",
+    location: "",
+    systemKw: 5,
+    yearlyBill: 0,
+    afterSolar: 0,
+    saving: 0,
+    paybackYears: 0,
+    monthlyUnits: emptyMonthlyUnits(),
+    residentialConfig: {
+      ...defaultResidentialConfig(5),
+      protectionBrands: { acdb: "Builder AC", dcdb: "Builder DC" },
+    },
+    pricingLineItems: defaultLineItemsFromSeed({
+      hardware_inr: 0, installation_inr: 0, structure_inr: 0, subsidy_inr: 0, discount_inr: 0,
+    }),
+  }, verified, "en");
+  if (
+    !goldenBom[0]?.technical_points.some((point) => point.includes(`Voc ${waaree580.vocV} V`)) ||
+    goldenBom.find((row) => row.name.startsWith("ACDB"))?.brand !== "Builder AC" ||
+    goldenBom.find((row) => row.name.startsWith("DCDB"))?.brand !== "Builder DC" ||
+    goldenBom.find((row) => row.name === "Protective earthing")?.quantity != null
+  ) {
+    errors.push("[equipment-engineering] Golden BOM lost its catalog details or substituted placeholder protection data");
+  }
   const voltaic = buildVoltaicEngineering({
     ...MOCK_ZENITH_DATA,
     engineering: { ...MOCK_ZENITH_DATA.engineering, equipment: verified },
@@ -91,6 +120,12 @@ export function validateEquipmentEngineeringGuards(): string[] {
   if (blocked.design.strings.length || blocked.design.headroomPct !== null ||
       voltaicMonthlyGenerationUnits(7200).reduce((sum, units) => sum + units, 0) !== 7200) {
     errors.push("[voltaic] invalid electrical data must stay pending and monthly yield must reconcile");
+  }
+  const voltaicDatasheet = voltaicDatasheetDetails(verified);
+  if (!voltaic.roofSpace || voltaic.cables.length !== 6 || blocked.cables.length !== 6 ||
+      blocked.cables[0]?.currentA != null || voltaic.dcRunM != null || voltaic.dcSqMm != null ||
+      voltaicDatasheet.inverter?.peakEfficiencyPct !== 97.9 || voltaicDatasheet.moduleWarranty?.termEndPct !== 87.4) {
+    errors.push("[voltaic] detailed legacy/quick sheets must keep roof, cable and datasheet inputs without invented lengths or allocations");
   }
   const roofSpace = calculateEquipmentRoofSpace(waaree580, 9);
   const expectedPanelArea = 1.134 * 2.278 * 9 * SQ_FT_PER_SQ_M;

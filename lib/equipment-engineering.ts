@@ -27,6 +27,11 @@ export const pvModuleProfileSchema = z.object({
   vmpTempCoeffPctC: z.number().min(-2).max(0).optional(),
   maxSystemVoltageV: z.number().positive().max(2_000),
   efficiencyPct: z.number().positive().max(40).optional(),
+  performanceWarranty: z.object({
+    firstYearPct: z.number().min(0).max(100),
+    termYears: z.number().int().positive(),
+    termEndPct: z.number().min(0).max(100),
+  }).optional(),
   widthMm: z.number().int().min(100).max(5_000).optional(),
   heightMm: z.number().int().min(100).max(5_000).optional(),
   cells: z.string().max(80).optional(),
@@ -57,6 +62,12 @@ export const inverterProfileSchema = z.object({
     maxInputCurrentPerStringA: z.number().positive().max(1_000).optional(),
   })).min(1).max(100).optional(),
   maxDcAcRatio: z.number().min(1).max(3).optional(),
+  datasheetDetails: z.object({
+    peakEfficiencyPct: z.number().positive().max(100).optional(),
+    ingressProtection: z.string().max(30).optional(),
+    antiIslandingStandard: z.string().max(60).optional(),
+    monitoring: z.string().max(120).optional(),
+  }).optional(),
   verification: z.enum(["verified", "indicative", "review_required"]),
   revision: z.number().int().min(1).default(1),
   source: sourceMetaSchema,
@@ -90,6 +101,7 @@ export type EquipmentEngineeringSnapshot = {
   stringSizes: number[];
   mpptAllocation: number[][];
   mpptAssignments: { mppt: number; stringSizes: number[] }[];
+  designCellTemperatures?: { minC: number; maxC: number };
   moduleVocColdV: number;
   moduleVmpColdV: number;
   moduleVmpHotV: number;
@@ -336,6 +348,7 @@ export function calculateEquipmentEngineering(input: {
     stringSizes,
     mpptAllocation,
     mpptAssignments,
+    designCellTemperatures: { minC: minCellTempC, maxC: maxCellTempC },
     moduleVocColdV,
     moduleVmpColdV,
     moduleVmpHotV,

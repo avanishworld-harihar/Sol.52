@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { GOLDEN_PROPOSAL_PRESET_ID } from "@/lib/golden-proposal-lock";
+import { readOrgBrandingSettings } from "@/lib/org-branding-store";
+import { buildInstallerIdentitySnapshot } from "@/lib/proposal-branding-settings";
 import {
   assertCanCreateProposal,
   extractTrialIdentityFromRequest,
@@ -80,9 +83,16 @@ export async function POST(req: NextRequest) {
       throw billingErr;
     }
 
+    const branding = orgId && built.presetId === GOLDEN_PROPOSAL_PRESET_ID
+      ? await readOrgBrandingSettings(orgId)
+      : null;
+    const pptInput = branding?.ok && branding.record
+      ? { ...built.pptInput, ...buildInstallerIdentitySnapshot(branding.record.settings) }
+      : built.pptInput;
+    const summary = pptInput === built.pptInput ? built.summary : summarizeProposalDeck(pptInput);
     const created = await createProposal({
-      pptInput: built.pptInput,
-      summary: built.summary,
+      pptInput,
+      summary,
       leadId: payload.leadId?.trim() || null,
       clientRef: null,
       consumerId: null,
@@ -152,8 +162,8 @@ export async function POST(req: NextRequest) {
 
     const freshPricing = await getProposalPricingByProposalId(created.id);
     const responseSummary = freshPricing
-      ? summarizeProposalDeck(mergeProposalPricingIntoPptInput(built.pptInput, freshPricing))
-      : built.summary;
+      ? summarizeProposalDeck(mergeProposalPricingIntoPptInput(pptInput, freshPricing))
+      : summary;
 
     const origin = req.headers.get("origin") || `${req.nextUrl.protocol}//${req.nextUrl.host}`;
     const shareUrl = `${origin}/proposal/${created.id}`;

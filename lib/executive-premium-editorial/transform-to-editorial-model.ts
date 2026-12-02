@@ -111,7 +111,7 @@ export function transformToEditorialModel(
 
   const installerLabel =
     resolveInstallerNameForProposal({ installerName: pptInput.installerName }) || summary.installer.trim();
-  const bom_rows = golden ? buildGoldenBom(pptInput, summary.bom, golden.equipment, lang) : enrichBomTechnicalRows(summary.bom, summary, { pptInput }).map((item) => ({
+  const bom_rows = golden ? buildGoldenBom(pptInput, golden.equipment, lang) : enrichBomTechnicalRows(summary.bom, summary, { pptInput }).map((item) => ({
     name: item.title.replace(/^Solar /, ""),
     spec: item.spec.replace(/\s*×\s*/g, " × ").replace(/\s*x\s*/gi, " × "),
     brand: item.brand,

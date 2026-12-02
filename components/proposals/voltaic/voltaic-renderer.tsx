@@ -30,11 +30,11 @@ import {
   buildVoltaicEngineering,
   resolveVoltaicEquipmentMakes,
   voltaicBalanceBom,
+  voltaicDatasheetDetails,
   voltaicMajorBom,
   voltaicMonthlyGenerationUnits,
-  VOLTAIC_MAX_CELL_TEMP_C,
-  VOLTAIC_MIN_CELL_TEMP_C,
 } from "./voltaic-live";
+import { VoltaicInputAndCableSchedule, VoltaicStringDetails, voltaicInputSheets } from "./voltaic-electrical-details";
 import { VoltaicGeometryDiagram, VoltaicStackDiagram } from "./voltaic-stack-diagram";
 import { VoltaicSld } from "./voltaic-sld";
 import { VoltaicCaption, VoltaicHead, VoltaicSheet } from "./voltaic-sheet";
@@ -202,22 +202,25 @@ export function VoltaicRenderer({
         exactModelsSelected: eng.exactModelsSelected,
         moduleWarranty: pptInput?.bomOverrides?.find((row) => row.slot === 1)?.warranty,
         inverterWarranty: pptInput?.bomOverrides?.find((row) => row.slot === 2)?.warranty,
+        structureWarranty: pptInput?.bomOverrides?.find((row) => row.slot === 3)?.warranty,
       }),
     [data, eng, isHi, makes, pptInput]
   );
 
   const bosBom = useMemo(
     () =>
-      voltaicBalanceBom(eng.design, eng.cables, {
+      voltaicBalanceBom(eng.design, {
         threePhase: eng.threePhase,
-        panelCount: eng.metrics.panelCount,
         isHi,
         wireMake: makes.wire,
         acdbMake: makes.acdb,
         dcdbMake: makes.dcdb,
         spdMake: makes.spd,
+        dcCableSqMm: eng.dcSqMm,
+        cableWarranty: pptInput?.bomOverrides?.find((row) => row.slot === 4)?.warranty,
+        protectionWarranty: pptInput?.bomOverrides?.find((row) => row.slot === 5)?.warranty,
       }),
-    [eng, isHi, makes]
+    [eng, isHi, makes, pptInput]
   );
 
   const brandCatalog =
@@ -277,7 +280,8 @@ export function VoltaicRenderer({
     });
   }, [data.execution.payments, data.economics.grossInr]);
 
-  const totalSheets = showBill ? 15 : 14;
+  const inputSheets = voltaicInputSheets(eng.design.mpptCount);
+  const totalSheets = (showBill ? 15 : 14) + inputSheets.length;
   let sheetNo = 0;
   const next = () => String(++sheetNo).padStart(2, "0");
   const total = String(totalSheets).padStart(2, "0");
@@ -343,7 +347,8 @@ export function VoltaicRenderer({
   if (!data) return <div className={styles.loading}>{c.print.loading}</div>;
 
   const d = eng.design;
-  const electricalReady = eng.exactModelsSelected && d.status !== "invalid" && d.stringCount > 0;
+  const datasheet = voltaicDatasheetDetails(eng.equipment);
+  const electricalReady = d.status !== "invalid" && d.stringCount > 0;
   const pending = isHi ? "पुष्टि बाकी" : "Pending confirmation";
   const equipmentBasis = eng.exactModelsSelected &&
       eng.equipment.module.verification === "verified" && eng.equipment.inverter.verification === "verified"
@@ -735,167 +740,78 @@ export function VoltaicRenderer({
             <VoltaicStackDiagram labels={c.array.stack} />
           </div>
 
-          {eng.roofSpace && <>
-          <VoltaicCaption label={c.array.geometry} right={c.sheet.nts} />
+          <VoltaicCaption label={c.array.geometry} right={isHi ? "उदाहरण सेक्शन" : "Illustrative section"} />
           <div className={styles.drawing}>
             <VoltaicGeometryDiagram
               labels={c.array.geom}
               tiltDeg={eng.structural.tiltDeg}
-              rowPitchM={eng.structural.rowPitchM}
-              clearanceMm={eng.structural.clearanceMm}
+              rowPitchM={eng.structural.rowSpacingM}
               windKmph={eng.structural.windSpeedKmph}
               upliftN={eng.structural.upliftPerModuleN}
             />
           </div>
-          </>}
 
           <div className={styles.specGrid}>
             <Spec label={isHi ? "आवश्यक छत क्षेत्र (अनुमान)" : "Required roof area (planning)"}
               value={eng.roofSpace ? `≈ ${Math.round(eng.roofSpace.planningAreaSqFt).toLocaleString("en-IN")} sq ft` : pending} />
             <Spec label={c.array.specs.area} value={eng.roofSpace ? `${eng.roofSpace.arrayAreaSqFt.toFixed(1)} sq ft` : pending} />
-            <Spec label={c.array.specs.tilt} value={`${eng.structural.tiltDeg}°`} />
-            <Spec label={c.array.specs.azimuth} value={eng.structural.azimuthLabel} />
+            <Spec label={isHi ? "पैनल का माप" : "Module dimensions"}
+              value={eng.roofSpace ? `${eng.roofSpace.widthMm} × ${eng.roofSpace.heightMm} mm` : pending} />
+            <Spec label={c.array.specs.lat}
+              value={pptInput?.residentialTechnicalSpecs?.mounting?.siteLat != null
+                ? `${pptInput.residentialTechnicalSpecs.mounting.siteLat.toFixed(2)}°`
+                : pptInput?.location?.trim() ? `≈ ${eng.metrics.siteLat.toFixed(1)}° N` : pending} />
+            <Spec label={c.array.specs.tilt} value={eng.structural.tiltDeg != null ? `${eng.structural.tiltDeg}°` : pending} />
+            <Spec label={c.array.specs.azimuth} value={isHi ? "साइट सर्वे में तय होगा" : "Survey confirmation"} />
             <Spec label={c.array.specs.wind} value={`${eng.structural.windSpeedKmph} km/h`} />
-            <Spec
-              label={c.array.specs.pressure}
-              value={`${eng.structural.designWindPressurePa} Pa`}
-            />
-            <Spec label={c.array.specs.pitch} value={eng.roofSpace ? `${eng.structural.rowPitchM.toFixed(2)} m` : pending} />
-            <Spec label={c.array.specs.anchor} value={eng.structural.ballastOrAnchorNote} />
+            <Spec label={c.array.specs.pressure} value={`${eng.structural.designWindPressurePa} Pa`} />
+            <Spec label={c.array.specs.pitch} value={eng.structural.rowSpacingM != null ? `${eng.structural.rowSpacingM.toFixed(2)} m` : pending} />
+            <Spec label={c.array.specs.anchor} value={isHi ? "छत की जाँच के बाद" : "Per structural review"} />
           </div>
 
           <div className={styles.insight}>
             <span className={styles.blockLabel}>{isHi ? "प्लानिंग का आधार" : "Planning basis"}</span>
-            <p>{eng.roofSpace
-              ? (isHi
-                ? `पैनल क्षेत्र के ऊपर ${eng.roofSpace.allowancePct}% प्लानिंग भत्ता।`
-                : `Panel surface plus ${eng.roofSpace.allowancePct}% planning allowance.`)
-              : (isHi ? "सत्यापित पैनल माप मिलने पर क्षेत्र तय होगा।" : "Roof area requires a selected module with verified dimensions.")}
-              {" "}{isHi ? "दिशा, झुकाव, हवा, दूरी और एंकरिंग की पुष्टि साइट सर्वे और स्ट्रक्चरल जाँच में होगी।"
-                : "Confirm direction, tilt, wind loads, clearances and anchoring with the site survey and structural review."}</p>
+            <p>{eng.roofSpace && (isHi
+              ? `पैनल सतह पर ${eng.roofSpace.allowancePct}% अतिरिक्त जगह। `
+              : `Panel surface plus ${eng.roofSpace.allowancePct}% planning allowance. `)}
+              {eng.equipment.module.verification === "verified"
+                ? `${eng.equipment.module.manufacturer} ${eng.equipment.module.model} · ${isHi ? "कैटलॉग माप।" : "Catalog dimensions."}`
+                : (isHi ? "मॉड्यूल वॉट के आधार पर अनुमानित माप।" : "Indicative dimensions from the module wattage class.")}
+              {" "}{isHi
+                ? "दक्षिण दिशा और हवा का सेक्शन उदाहरण हैं। छाया, रास्ता, पंक्ति दूरी, फिक्सिंग और पवन भार साइट पर तय होंगे।"
+                : "South and the wind case are illustrative. Survey confirms shade, usable access, spacing, anchoring and site wind loads."}
+            </p>
           </div>
         </VoltaicSheet>
 
-        {/* ══ E-102 · ELECTRICAL DESIGN ═════════════════════════════ */}
+        {/* ══ E-102 / E-103 · ELECTRICAL DESIGN ═════════════════════════ */}
         <VoltaicSheet {...frame("E-102", c.elec.sheet)} tone="cyan">
           <VoltaicHead title={c.elec.title} lead={c.elec.lead} />
-
-          {electricalReady ? <>
-          <VoltaicCaption label={c.elec.sld.title} right={d.status === "verified"
-            ? c.sheet.nts
-            : (isHi ? "प्रारंभिक आवंटन" : "Indicative assignment")} />
+          <VoltaicCaption label={c.elec.sld.title} right={electricalReady
+            ? (eng.exactModelsSelected && d.status === "verified" ? c.sheet.nts : (isHi ? "प्रारंभिक आवंटन" : "Indicative assignment"))
+            : (isHi ? "कॉन्सेप्ट · आवंटन बाकी" : "Concept · allocation pending")} />
           <div className={styles.drawing}>
-            <VoltaicSld
-              labels={c.elec.sld}
-              design={d}
-              acKw={eng.acKw}
-              acVolts={eng.acVolts}
-              acCurrentA={eng.acCurrentA}
-            />
+            <VoltaicSld labels={c.elec.sld} design={d} acKw={eng.acKw} acVolts={eng.acVolts} acCurrentA={eng.acCurrentA} />
           </div>
-
-          <div className={styles.twoCol}>
-            <div>
-              <VoltaicCaption label={c.elec.stringTitle} />
-              <p className={styles.pageNote}>
-                {c.elec.stringLead(d.minModulesPerString, d.maxModulesPerString)}
-              </p>
-              <table className={styles.dataTable}>
-                <thead>
-                  <tr>
-                    <th>{c.elec.cols.param}</th>
-                    <th className={styles.num}>{c.elec.cols.value}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>{c.elec.params.vocStc}</td>
-                    <td className={styles.num}>{d.moduleVocV} V</td>
-                  </tr>
-                  <tr>
-                    <td>{c.elec.params.tempCoeff}</td>
-                    <td className={styles.num}>{d.moduleVocTempCoeff} %/°C</td>
-                  </tr>
-                  <tr>
-                    <td>{c.elec.params.vocCold(VOLTAIC_MIN_CELL_TEMP_C)}</td>
-                    <td className={styles.num}>{d.vocColdV} V</td>
-                  </tr>
-                  <tr>
-                    <td>{c.elec.params.vmpHot(VOLTAIC_MAX_CELL_TEMP_C)}</td>
-                    <td className={styles.num}>{d.vmpHotV} V</td>
-                  </tr>
-                  <tr>
-                    <td>{c.elec.params.maxDc}</td>
-                    <td className={styles.num}>{d.inverterMaxDcV} V</td>
-                  </tr>
-                  <tr className={styles.rowHighlight}>
-                    <td>{isHi ? "MPPT आवंटन" : "MPPT assignment"}</td>
-                    <td className={`${styles.num} ${styles.strong}`}>
-                      {eng.equipment.mpptAssignments.map(({ mppt, stringSizes }) => (
-                        <div key={mppt}>MPPT {mppt} · {stringSizes.join(" + ")} {isHi ? "मॉड्यूल" : "modules"}</div>
-                      ))}
-                    </td>
-                  </tr>
-                  <tr className={styles.rowHighlight}>
-                    <td>{c.elec.params.strings}</td>
-                    <td className={`${styles.num} ${styles.strong}`}>{d.stringCount}</td>
-                  </tr>
-                  <tr>
-                    <td>{c.elec.params.stringVoc}</td>
-                    <td className={styles.num}>{d.stringVocColdV} V</td>
-                  </tr>
-                  <tr>
-                    <td>{c.elec.params.headroom}</td>
-                    <td className={styles.num}>{d.headroomPct != null ? `${d.headroomPct}%` : "—"}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <div>
-              <VoltaicCaption label={c.elec.cableTitle} />
-              <table className={`${styles.dataTable} ${styles.tableTight}`}>
-                <thead>
-                  <tr>
-                    <th>{c.elec.cols.ref}</th>
-                    <th>{c.elec.cols.from}</th>
-                    <th className={styles.num}>{c.elec.cols.size}</th>
-                    <th className={styles.num}>{c.elec.cols.length}</th>
-                    <th className={styles.num}>{c.elec.cols.vd}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {eng.cables.map((run) => (
-                    <tr key={run.ref}>
-                      <td className={styles.mono}>{run.ref}</td>
-                      <td>{run.from}</td>
-                      <td className={styles.num}>{run.sizeSqMm} mm²</td>
-                      <td className={styles.num}>{run.lengthM} m</td>
-                      <td className={styles.num}>
-                        {run.voltageDropPct > 0 ? `${run.voltageDropPct}%` : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className={styles.pageNote}>{c.elec.testNote} {equipmentBasis}
-                {eng.equipment.module.vmpTempCoeffPctC == null && (isHi
-                  ? " गर्म Vmp में अनुमानित तापमान गुणांक है।"
-                  : " Hot Vmp uses an estimated temperature coefficient.")}</p>
-            </div>
-          </div>
-          </> : <div className={styles.insight}>
+          <p className={styles.pageNote}>{isHi
+            ? "आइसोलेटर, फ्यूज़ और SPD के चिन्ह उदाहरण हैं। उनकी ज़रूरत, जगह और रेटिंग अंतिम SLD में तय होंगी।"
+            : "Isolator, fuse and SPD symbols show typical functions. The final site SLD sets their applicability, location and ratings."}</p>
+          <VoltaicStringDetails eng={eng} copy={c.elec} lang={lang} />
+          <div className={styles.insight}>
             <span className={styles.blockLabel}>{d.status === "invalid"
               ? (isHi ? "उपकरण संयोजन की समीक्षा ज़रूरी" : "Equipment compatibility review required")
-              : (isHi ? "स्ट्रिंग डिज़ाइन की पुष्टि बाकी" : "String design pending")}</span>
-            <p>{d.status === "invalid"
-              ? (isHi ? "स्थापना ड्रॉइंग जारी करने से पहले मॉड्यूल और इन्वर्टर के संयोजन की समीक्षा करें।"
-                : "Review the module and inverter pairing before releasing an electrical drawing.")
-              : (isHi ? "पैनल और इन्वर्टर के सटीक मॉडल चुनें।"
-                : "Confirm the exact module and inverter models to publish a string allocation and cable schedule.")}</p>
+              : equipmentBasis}</span>
+            {!electricalReady && <p>{isHi ? "अंतिम स्ट्रिंग आवंटन की पुष्टि बाकी है।" : "Final string allocation is pending."}</p>}
             {d.status === "invalid" && eng.equipment.errors[0] && <p>{eng.equipment.errors[0]}</p>}
-          </div>}
+          </div>
         </VoltaicSheet>
+
+        {inputSheets.map((sheet, index) => (
+          <VoltaicSheet key={sheet.start} {...frame(index === 0 ? "E-103" : `E-103.${index + 1}`, c.elec.sheet)} tone="cyan">
+            <VoltaicHead title={isHi ? "इन्वर्टर इनपुट और केबल रूट।" : "Inverter inputs & cable routes."} note={equipmentBasis} />
+            <VoltaicInputAndCableSchedule eng={eng} copy={c.elec} lang={lang} sheet={sheet} />
+          </VoltaicSheet>
+        ))}
 
         {/* ══ M-300 · BOM · MAJOR PLANT ═════════════════════════════ */}
         <VoltaicSheet {...frame("M-300", c.bom.sheetMajor)}>
@@ -940,6 +856,12 @@ export function VoltaicRenderer({
                     <td className={styles.num}>{d.moduleEfficiencyPct != null ? `${d.moduleEfficiencyPct}%` : "—"}</td>
                   </tr>
                   <tr>
+                    <td>{c.bom.ds.degradation}</td>
+                    <td className={styles.num}>{datasheet.moduleWarranty
+                      ? `${datasheet.moduleWarranty.firstYearPct}% (${isHi ? "वर्ष" : "yr"} 1) · ${datasheet.moduleWarranty.termEndPct}% (${isHi ? "वर्ष" : "yr"} ${datasheet.moduleWarranty.termYears})`
+                      : pending}</td>
+                  </tr>
+                  <tr>
                     <td>{c.bom.ds.cells}</td>
                     <td className={styles.num}>{d.moduleCells ?? "—"}</td>
                   </tr>
@@ -973,6 +895,13 @@ export function VoltaicRenderer({
                     <td>{c.bom.ds.maxDc}</td>
                     <td className={styles.num}>{d.inverterMaxDcV} V</td>
                   </tr>
+                  <tr>
+                    <td>{c.bom.ds.peakEff}</td>
+                    <td className={styles.num}>{datasheet.inverter?.peakEfficiencyPct != null ? `${datasheet.inverter.peakEfficiencyPct}%` : pending}</td>
+                  </tr>
+                  <tr><td>{c.bom.ds.protection}</td><td className={styles.num}>{datasheet.inverter?.ingressProtection ?? pending}</td></tr>
+                  <tr><td>{c.bom.ds.islanding}</td><td className={styles.num}>{datasheet.inverter?.antiIslandingStandard ?? pending}</td></tr>
+                  <tr><td>{c.bom.ds.monitoring}</td><td className={styles.num}>{datasheet.inverter?.monitoring ?? pending}</td></tr>
                 </tbody>
               </table>
             </div>

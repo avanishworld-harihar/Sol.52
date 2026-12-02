@@ -118,6 +118,7 @@ export function extractEquipmentDefaults(config: ResidentialProposalConfig): Ins
         }
       : {}),
     moduleWatt: base.solar.watt,
+    ...(base.equipmentSelection ? { equipmentSelection: { ...base.equipmentSelection } } : {}),
     panelTechnology: pricing.panelTechnology ?? base.solar.technology,
     panelTrack: base.solar.panelTrack,
     primaryBrandId: base.solar.brandId,

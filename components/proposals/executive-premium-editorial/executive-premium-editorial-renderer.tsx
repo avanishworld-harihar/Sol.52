@@ -140,7 +140,6 @@ export function ExecutivePremiumEditorialRenderer({
     logoUrl: coverLogoUrl,
     tagline: model.brand_tagline,
   };
-  const coverBrand = resolveProposalBrandPresentation(brandConfig, "cover", identity);
   const footerBrand = resolveProposalBrandPresentation(brandConfig, "footer", identity);
   const closingBrand = resolveProposalBrandPresentation(brandConfig, "closing", identity);
 
@@ -183,16 +182,12 @@ export function ExecutivePremiumEditorialRenderer({
               data={{
                 brand_display: model.brand_display,
                 brand_logo_url: coverLogoUrl,
-                brand_tagline: model.brand_tagline,
                 customer_name: model.customer_name,
                 location_line: model.location_line,
                 asset_profile_line: model.asset_profile_line,
               }}
               annualUnits={summary.annualGen}
               investment={summary.netCost}
-              showLogo
-              showName
-              showTagline={coverBrand.showTagline}
             />
             {billAuditBacked ? (
               <EpBillPage data={model.bill} />

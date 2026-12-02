@@ -27,11 +27,6 @@ function resolvePanelImageUrl(summary: ProposalDeckSummary): string {
   return "/assets/hardware/panel.png";
 }
 
-function isSelectedModel(profile: { id: string; model: string }, catalogId?: string, model?: string) {
-  if (catalogId) return profile.id === catalogId;
-  return Boolean(model && profile.model.trim().toLowerCase() === model.trim().toLowerCase());
-}
-
 export function buildEditorialEngineeringModel(
   pptInput: PremiumProposalPptInput,
   summary: ProposalDeckSummary,
@@ -56,14 +51,16 @@ export function buildEditorialEngineeringModel(
   const roofAreaM2 = equipment?.requiredRoofAreaM2 ?? Math.round(panelCount * moduleAreaM2 * 1.2);
   const roofAreaSqFt = equipment?.requiredRoofAreaSqFt ?? Math.round(roofAreaM2 * SQ_FT_PER_SQ_M);
   const selection = pptInput.residentialConfig?.equipmentSelection;
-  const moduleSelected = goldenEquipment != null &&
-    isSelectedModel(goldenEquipment.module, selection?.moduleCatalogId, selection?.moduleModel) &&
-    (summary.panelWatt == null || summary.panelWatt === goldenEquipment.module.watt);
-  const inverterSelected = goldenEquipment != null &&
-    isSelectedModel(goldenEquipment.inverter, selection?.inverterCatalogId, selection?.inverterModel);
-  const roofSpace = goldenEquipment && moduleSelected && goldenEquipment.module.verification === "verified"
+  const moduleSelected = goldenEquipment != null && isGoldenModelSelected(goldenEquipment.module, selection?.moduleCatalogId, selection?.moduleModel);
+  const inverterSelected = goldenEquipment != null && isGoldenModelSelected(goldenEquipment.inverter, selection?.inverterCatalogId, selection?.inverterModel);
+  const roofSpace = goldenEquipment
     ? calculateEquipmentRoofSpace(goldenEquipment.module, panelCount, goldenEquipment.roofClearanceFactor)
     : null;
+  const mounting = pptInput.residentialTechnicalSpecs?.mounting;
+  const layout = pptInput.residentialTechnicalSpecs?.layout;
+  const measured = (value: number | undefined, unit: string) =>
+    value != null && Number.isFinite(value) ? `${value.toLocaleString("en-IN")} ${unit}` : undefined;
+  const location = [pptInput.location, pptInput.state].map((part) => part?.trim()).filter(Boolean);
 
   return {
     // Compact yield-only rows — capacity/PR/ratio/latitude live in blueprint UI (no duplicate annual gen).
@@ -106,9 +103,36 @@ export function buildEditorialEngineeringModel(
     specific_yield: metrics.specificYieldKwhPerKwp,
     load_coverage_pct: metrics.loadCoveragePct,
     golden: goldenEquipment
-      ? { equipment: goldenEquipment, moduleSelected, inverterSelected, roofSpace }
+      ? {
+          equipment: goldenEquipment, moduleSelected, inverterSelected, roofSpace,
+          site: {
+            location: [...new Set(location)].join(", ") || undefined,
+            mounting: mounting?.type,
+            tilt: measured(mounting?.actualTiltDeg ?? mounting?.recommendedTiltDeg, "°"),
+            tiltRecommended: mounting?.actualTiltDeg == null && mounting?.recommendedTiltDeg != null,
+            rowSpacing: measured(mounting?.rowSpacingM, "m"),
+          },
+          cable: {
+            dcRun: measured(layout?.dcRunLengthM, "m"),
+            acRun: measured(layout?.acRunLengthM, "m"),
+            dcSize: measured(layout?.cableDcSqMm, "mm²"),
+            dcDrop: measured(layout?.voltageDropDcPct, "%"),
+            inverterLocation: layout?.inverterLocation?.trim(),
+          },
+        }
       : undefined,
   };
+}
+
+export function isGoldenModelSelected(
+  profile: { id: string; model: string; verification: string },
+  catalogId?: string | null,
+  model?: string | null
+) {
+  if (profile.verification !== "verified") return false;
+  if (catalogId) return profile.id === catalogId;
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return Boolean(model?.trim() && normalize(profile.model) === normalize(model));
 }
 
 export function buildEditorialWarrantyModel(

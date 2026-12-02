@@ -127,6 +127,7 @@ export const residentialBrandCatalogSchema = z.object({
       inverterBrandOptions: z.array(residentialBrandOptionSchema).max(32).optional(),
       wireBrandOptions: z.array(residentialWireBrandSchema).max(32).optional(),
       protectionBrands: residentialProtectionBrandsSchema.optional(),
+      equipmentSelection: residentialEquipmentSelectionSchema.optional(),
       moduleWatt: z.number().int().min(100).max(900).optional(),
       panelTechnology: z.string().max(80).optional(),
       panelTrack: residentialPanelTrackSchema.optional(),

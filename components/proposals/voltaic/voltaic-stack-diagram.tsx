@@ -182,13 +182,13 @@ export function VoltaicGeometryDiagram({
   upliftN,
 }: {
   labels: GeometryLabels;
-  tiltDeg: number;
-  rowPitchM: number;
-  clearanceMm: number;
+  tiltDeg?: number;
+  rowPitchM?: number;
+  clearanceMm?: number;
   windKmph: number;
-  upliftN: number;
+  upliftN?: number;
 }) {
-  const tilt = Math.max(8, Math.min(35, tiltDeg));
+  const tilt = Math.max(0, Math.min(60, tiltDeg ?? 20));
   const rad = (tilt * Math.PI) / 180;
   const len = 128;
   const baseY = 132;
@@ -255,7 +255,7 @@ export function VoltaicGeometryDiagram({
         markerEnd="url(#vtDim)"
       />
       <text x={x0 + row2 / 2} y={baseY + 40} className={styles.voltaicGeomDim} textAnchor="middle">
-        {labels.pitch} · {rowPitchM.toFixed(2)} m
+        {labels.pitch} · {rowPitchM != null ? `${rowPitchM.toFixed(2)} m` : "—"}
       </text>
 
       {/* Clearance under array — dimension sits left of the first row */}
@@ -273,19 +273,19 @@ export function VoltaicGeometryDiagram({
         {labels.clearance}
       </text>
       <text x={x0 - 34} y={baseY - 8} className={styles.voltaicGeomDim} textAnchor="end">
-        {clearanceMm} mm
+        {clearanceMm != null ? `${clearanceMm} mm` : "—"}
       </text>
 
       {/* Legend column on the right, clear of the geometry */}
       <g transform="translate(620 24)">
         <text x="0" y="0" className={styles.voltaicGeomLabel}>{labels.tilt}</text>
-        <text x="0" y="17" className={styles.voltaicGeomTilt}>{tilt}°</text>
+        <text x="0" y="17" className={styles.voltaicGeomTilt}>{tiltDeg != null ? `${tiltDeg}°` : "—"}</text>
 
         <text x="0" y="46" className={styles.voltaicGeomLabel}>{labels.wind}</text>
         <text x="0" y="63" className={styles.voltaicGeomTilt}>{windKmph} km/h</text>
 
         <text x="0" y="90" className={styles.voltaicGeomLabel}>{labels.uplift}</text>
-        <text x="0" y="106" className={styles.voltaicGeomDim}>≈ {upliftN} N</text>
+        <text x="0" y="106" className={styles.voltaicGeomDim}>{upliftN != null ? `≈ ${upliftN} N` : "—"}</text>
 
         <line x1="0" y1="124" x2="34" y2="124" stroke="#FF6A2B" strokeWidth="1.6" markerEnd="url(#vtWind)" />
         <text x="0" y="146" className={styles.voltaicGeomDim}>{labels.shadow}</text>

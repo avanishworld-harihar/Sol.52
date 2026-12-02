@@ -8,28 +8,16 @@ import type { ExecutivePremiumEditorialModel } from "@/lib/executive-premium-edi
 type Props = {
   data: Pick<
     ExecutivePremiumEditorialModel,
-    "brand_display" | "brand_logo_url" | "brand_tagline" | "customer_name" | "location_line" | "asset_profile_line"
+    "brand_display" | "brand_logo_url" | "customer_name" | "location_line" | "asset_profile_line"
   >;
-  showLogo?: boolean;
-  showName?: boolean;
-  showTagline?: boolean;
   annualUnits: number;
   investment: number;
 };
 
-export function EpCoverPage({
-  data,
-  showLogo = true,
-  showName = false,
-  showTagline = false,
-  annualUnits,
-  investment,
-}: Props) {
+export function EpCoverPage({ data, annualUnits, investment }: Props) {
   const { copy, lang } = useEpGoldenLang();
   const hi = lang === "hi";
-  const logoUrl = showLogo ? data.brand_logo_url?.trim() : undefined;
-  const brandName = showName ? data.brand_display?.trim() : undefined;
-  const tagline = showTagline ? data.brand_tagline?.trim() : undefined;
+  const logoUrl = data.brand_logo_url?.trim();
   const customerName = formatEditorialTitleCase(data.customer_name);
   const locationLine = formatEditorialTitleCase(data.location_line);
 
@@ -37,14 +25,10 @@ export function EpCoverPage({
     <EpLuxuryPage cover>
       <div className="ep-gl-cover-inner">
         <div className="ep-gl-cover-hero">
-          {logoUrl || brandName ? (
+          {logoUrl ? (
             <div className="ep-gl-cover-brand-lockup">
-              {logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={logoUrl} alt={brandName || "Company logo"} className="ep-gl-cover-logo" />
-              ) : null}
-              {brandName ? <p className="ep-gl-cover-brand">{brandName}</p> : null}
-              {tagline ? <p className="ep-gl-cover-tagline">{tagline}</p> : null}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={logoUrl} alt={data.brand_display || "Company logo"} className="ep-gl-cover-logo" />
             </div>
           ) : null}
 
