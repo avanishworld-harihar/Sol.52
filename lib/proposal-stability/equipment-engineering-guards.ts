@@ -89,6 +89,13 @@ export function validateEquipmentEngineeringGuards(): string[] {
     saving: 0,
     paybackYears: 0,
     monthlyUnits: emptyMonthlyUnits(),
+    bomOverrides: [
+      { slot: 1, warranty: "Older module warranty" },
+      { slot: 2, warranty: "Older inverter warranty" },
+      { slot: 3, warranty: "Project-specific structure warranty" },
+      { slot: 4, warranty: "Older cable warranty" },
+      { slot: 5, warranty: "Older distribution board warranty" },
+    ],
     residentialConfig: {
       ...defaultResidentialConfig(5),
       protectionBrands: { acdb: "Builder AC", dcdb: "Builder DC" },
@@ -104,6 +111,19 @@ export function validateEquipmentEngineeringGuards(): string[] {
     goldenBom.find((row) => row.name === "Protective earthing")?.quantity != null
   ) {
     errors.push("[equipment-engineering] Golden BOM lost its catalog details or substituted placeholder protection data");
+  }
+  const expectedGoldenWarranties = [
+    ["Solar PV modules", "30 years (performance)"],
+    ["String inverter", "10 years"],
+    ["Module mounting structure", "Project-specific structure warranty"],
+    ["AC & DC cables and connectors", "Lifetime (wiring)"],
+    ["ACDB · AC protection", "5 years"],
+    ["DCDB · DC protection", "5 years"],
+  ];
+  for (const [name, warranty] of expectedGoldenWarranties) {
+    if (goldenBom.find((row) => row.name === name)?.warranty !== warranty) {
+      errors.push(`[golden] ${name} BOM warranty should be ${warranty}`);
+    }
   }
   const voltaic = buildVoltaicEngineering({
     ...MOCK_ZENITH_DATA,

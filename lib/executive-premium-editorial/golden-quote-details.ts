@@ -43,6 +43,16 @@ function equipmentLabel(
 
 type BomLine = NonNullable<PremiumProposalPptInput["pricingLineItems"]>[number];
 
+function goldenWarrantyTerms(lang: ProposalLang) {
+  const hi = lang === "hi";
+  return {
+    modulePerformance: hi ? "30 वर्ष" : "30 years",
+    inverter: hi ? "10 वर्ष" : "10 years",
+    distributionBoard: hi ? "5 वर्ष" : "5 years",
+    wiring: hi ? "आजीवन (वायरिंग)" : "Lifetime (wiring)",
+  };
+}
+
 function hasQuotedDetails(line: BomLine) {
   return line.quantity > 0 && (
     line.unit_rate_inr > 0 || line.quantity !== 1 || Boolean(line.brand?.trim() || line.notes?.trim()) ||
@@ -58,6 +68,7 @@ export function buildGoldenBom(
 ): EditorialBomRow[] {
   const t = (en: string, hi: string) => lang === "hi" ? hi : en;
   const pending = t("Confirm in final quote", "अंतिम कोटेशन में पुष्टि");
+  const warranty = goldenWarrantyTerms(lang);
   const lines = (input.pricingLineItems ?? []).filter(hasQuotedDetails);
   const overrides = new Map(input.bomOverrides?.map((row) => [row.slot, row]));
   const config = input.residentialConfig;
@@ -87,7 +98,7 @@ export function buildGoldenBom(
         : override?.brand?.trim() || entry.brand || entry.line?.brand?.trim() || pending,
       quantity: entry.quantity ?? requestedQty(entry.line),
       spec: entry.spec,
-      warranty: override?.warranty?.trim() || entry.warranty || pending,
+      warranty: entry.warranty ?? (override?.warranty?.trim() || pending),
       description: entry.description,
       technical_points: [...new Set([
         ...(entry.points ?? []),
@@ -134,6 +145,7 @@ export function buildGoldenBom(
       brand: panelCatalog ? `${pvModule.manufacturer} ${pvModule.model}` : pvModule.manufacturer,
       quantity: `${equipment.moduleCount} ${t("modules", "मॉड्यूल")}`,
       spec: [`${pvModule.watt} Wp / ${t("module", "मॉड्यूल")}`, `${equipment.actualDcKw} kWp DC`, track].filter(Boolean).join(" · "),
+      warranty: `${warranty.modulePerformance} (${t("performance", "प्रदर्शन")})`,
       points: modulePoints,
       description: basis(panelCatalog, moduleSelected),
     }),
@@ -142,6 +154,7 @@ export function buildGoldenBom(
       brand: inverterCatalog ? `${inverter.manufacturer} ${inverter.model}` : inverter.manufacturer,
       quantity: t("1 inverter", "1 इन्वर्टर"),
       spec: `${inverter.ratedAcKw} kW AC · ${phase}`,
+      warranty: warranty.inverter,
       points: inverterPoints,
       description: basis(inverterCatalog, inverterSelected),
     }),
@@ -155,6 +168,7 @@ export function buildGoldenBom(
       slot: 4, group: "equipment", name: t("AC & DC cables and connectors", "AC और DC केबल व कनेक्टर"),
       spec: t("Array-to-inverter DC wiring and inverter-to-board AC wiring", "ऐरे से इन्वर्टर तक DC और इन्वर्टर से बोर्ड तक AC वायरिंग"),
       line: cabling,
+      warranty: warranty.wiring,
       brand: cabling?.brand?.trim() || (config?.pricing ? wireBrandsLabel(config.pricing, "") : undefined),
       points: [
         cable?.cableDcSqMm != null ? `DC · ${cable.cableDcSqMm} mm²` : "",
@@ -167,7 +181,7 @@ export function buildGoldenBom(
       group: "balance", name: side === "acdb" ? t("ACDB · AC protection", "ACDB · AC सुरक्षा") : t("DCDB · DC protection", "DCDB · DC सुरक्षा"),
       brand: safetyMake(side, side === "acdb" ? acdb : dcdb),
       line: side === "acdb" ? acdb : dcdb,
-      warranty: overrides.get(5)?.warranty?.trim(),
+      warranty: warranty.distributionBoard,
       spec: side === "acdb" ? t("Protection on the inverter’s grid side", "इन्वर्टर के ग्रिड की ओर सुरक्षा") : t("Protection on the solar string side", "सोलर स्ट्रिंग की ओर सुरक्षा"),
       points: [
         overrides.get(5)?.spec?.trim() || "",
@@ -226,6 +240,7 @@ export function buildGoldenWarranty(
 ): EditorialWarrantyModel {
   const hi = lang === "hi";
   const pending = hi ? "पुष्टि बाकी" : "Pending";
+  const warranty = goldenWarrantyTerms(lang);
   const overrides = new Map(input.bomOverrides?.map((row) => [row.slot, row]));
   const selection = input.residentialConfig?.equipmentSelection;
   const oem = hi ? "निर्माता" : "Manufacturer";
@@ -236,8 +251,8 @@ export function buildGoldenWarranty(
     highlights: [],
     rows: [
       { item: hi ? "मॉड्यूल उत्पाद" : "Module product", duration: overrides.get(1)?.warranty?.trim() || pending, by: oem, coverage: hi ? "मॉडल की लिखित उत्पाद वारंटी" : "Written product warranty for the selected model" },
-      { item: hi ? "मॉड्यूल प्रदर्शन" : "Module performance", duration: pending, by: oem, coverage: hi ? "मॉडल की लिखित आउटपुट गारंटी" : "Output guarantee per the model’s written performance schedule" },
-      { item: hi ? "इन्वर्टर" : "Inverter", duration: overrides.get(2)?.warranty?.trim() || pending, by: oem, coverage: hi ? "मॉडल की लिखित वारंटी" : "Written warranty for the selected inverter" },
+      { item: hi ? "मॉड्यूल प्रदर्शन" : "Module performance", duration: warranty.modulePerformance, by: oem, coverage: hi ? "मॉडल की लिखित आउटपुट गारंटी" : "Output guarantee per the model’s written performance schedule" },
+      { item: hi ? "इन्वर्टर" : "Inverter", duration: warranty.inverter, by: oem, coverage: hi ? "मॉडल की लिखित वारंटी" : "Written warranty for the selected inverter" },
       { item: hi ? "स्ट्रक्चर और स्थापना" : "Mounting & workmanship", duration: overrides.get(3)?.warranty?.trim() || pending, by: installer, coverage: hi ? "लिखित कार्यदायरा और कवरेज" : "Coverage per written installation scope" },
       { item: "AMC", duration: amc && amc > 0 ? `${amc} ${hi ? "वर्ष" : "yr"}` : pending, by: installer, coverage: hi ? "लिखित मेंटेनेंस दायरा" : "Maintenance services per written scope" },
     ],
