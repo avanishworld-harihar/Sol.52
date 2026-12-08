@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { BUILT_IN_EQUIPMENT_LIBRARY, equipmentLibrarySchema } from "@/lib/equipment-library";
+import { BUILT_IN_EQUIPMENT_LIBRARY, equipmentLibrarySchema, setEquipmentAvailability } from "@/lib/equipment-library";
 import { syncOfficialEquipmentLibrary } from "@/lib/equipment-library-sync";
 
 const profile = BUILT_IN_EQUIPMENT_LIBRARY.inverters.find((entry) => entry.id === "polycab-psit-20k-sm4") ??
@@ -41,7 +41,10 @@ globalThis.fetch = async (input) => {
 
 async function main() {
 try {
-  const synced = await syncOfficialEquipmentLibrary(initial);
+  const tracked = setEquipmentAvailability(initial, profile.id, {
+    status: "discontinued", evidenceUrl: profile.source.url!, note: "Test evidence",
+  });
+  const synced = await syncOfficialEquipmentLibrary(tracked);
   assert.equal(synced.sources.find((entry) => entry.equipmentId === profile.id)?.status, "review_required");
   assert.ok(synced.sources.find((entry) => entry.equipmentId === profile.id)?.candidate);
   assert.equal(synced.inverters[0].mpptMaxV, profile.mpptMaxV, "Unapproved electrical change was applied");
@@ -55,6 +58,7 @@ try {
   const recovered = await syncOfficialEquipmentLibrary(failed);
   assert.equal(recovered.sources.find((entry) => entry.equipmentId === profile.id)?.status, "review_required");
   assert.ok(recovered.sources.find((entry) => entry.equipmentId === profile.id)?.candidate);
+  assert.deepEqual(recovered.availability, tracked.availability, "Source checks must not overwrite model availability");
   console.log("Equipment library sync preserves pending review across runs and source failure.");
 } finally {
   globalThis.fetch = originalFetch;

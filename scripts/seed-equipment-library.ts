@@ -15,7 +15,7 @@ async function main() {
     console.log("Equipment catalog already exists; existing review state was preserved.");
     return;
   }
-  if (!(await saveEquipmentLibrary(BUILT_IN_EQUIPMENT_LIBRARY))) {
+  if (!(await saveEquipmentLibrary(BUILT_IN_EQUIPMENT_LIBRARY, null))) {
     throw new Error("Equipment catalog could not be seeded.");
   }
   console.log(`Seeded equipment catalog with ${BUILT_IN_EQUIPMENT_LIBRARY.modules.length} modules and ${BUILT_IN_EQUIPMENT_LIBRARY.inverters.length} inverters.`);

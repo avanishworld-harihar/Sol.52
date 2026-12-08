@@ -3,6 +3,7 @@ import {
   BUILT_IN_EQUIPMENT_LIBRARY,
   equipmentManufacturerKey,
   equipmentModelKey,
+  isEquipmentDiscontinued,
   matchingInverterProfiles,
   resolveInverterProfile,
   resolveModuleProfile,
@@ -75,6 +76,37 @@ export function calculateProposalEquipmentBasis(
   library: EquipmentLibrary,
   calculatedAt?: string
 ): EquipmentEngineeringSnapshot {
+  const findDiscontinued = <Profile extends { id: string; manufacturer: string; model: string }>(
+    entries: Profile[], selection: ProposalEquipmentBasis["module"] | ProposalEquipmentBasis["inverter"]
+  ) => entries.find((entry) => isEquipmentDiscontinued(library, entry.id) && (
+    selection.catalogId ? entry.id === selection.catalogId :
+      Boolean(selection.model) && equipmentModelKey(entry.model) === equipmentModelKey(selection.model) &&
+      (!selection.manufacturer || equipmentManufacturerKey(selection.manufacturer) === "unspecified" ||
+        equipmentManufacturerKey(entry.manufacturer) === equipmentManufacturerKey(selection.manufacturer))
+  ));
+  const retiredModule = findDiscontinued(library.modules, basis.module);
+  const retiredInverter = findDiscontinued(library.inverters, basis.inverter);
+  if (retiredModule || retiredInverter) {
+    const checked = calculateEquipmentEngineering({
+      ...basis,
+      module: retiredModule ?? resolveModuleProfile(library, basis.module),
+      inverter: retiredInverter ?? resolveInverterProfile(library, basis.inverter),
+      calculatedAt,
+    });
+    const discontinuedEquipment = [retiredModule, retiredInverter].flatMap((profile) =>
+      profile ? [`${profile.manufacturer} ${profile.model}`] : []);
+    return {
+      ...checked,
+      proposalBasisKey: JSON.stringify(basis),
+      discontinuedEquipment,
+      status: "invalid",
+      stringCount: 0,
+      stringSizes: [],
+      mpptAllocation: [],
+      mpptAssignments: [],
+      errors: [`Discontinued equipment: ${discontinuedEquipment.join(", ")}. Select a replacement for a new design.`],
+    };
+  }
   const moduleProfile = resolveModuleProfile(library, basis.module);
   const profiles = matchingInverterProfiles(library, basis.inverter);
   const calculate = (inverter: ReturnType<typeof resolveInverterProfile>) => calculateEquipmentEngineering({
@@ -100,13 +132,19 @@ export function calculateProposalEquipmentBasis(
   }
   const snapshot = usableDesign ?? indicativeDesign ?? firstDesign ?? calculate(resolveInverterProfile(library, basis.inverter));
   const connectionPhaseUpgradeRequired = basis.servicePhase === "single_phase" && snapshot.inverter.phase === "three_phase";
+  const availabilityWarnings = [snapshot.module, snapshot.inverter]
+    .filter((profile) => library.availability?.[profile.id]?.status === "availability_pending")
+    .map((profile) => `Confirm availability of ${profile.manufacturer} ${profile.model} before ordering.`);
   return {
     ...snapshot,
     proposalBasisKey: JSON.stringify(basis),
     connectionPhaseUpgradeRequired,
-    warnings: connectionPhaseUpgradeRequired
-      ? [...snapshot.warnings, "The quote uses a three-phase inverter. Confirm the customer's three-phase grid connection or upgrade with the DISCOM."]
-      : snapshot.warnings,
+    warnings: [
+      ...snapshot.warnings,
+      ...availabilityWarnings,
+      ...(connectionPhaseUpgradeRequired
+        ? ["The quote uses a three-phase inverter. Confirm the customer's three-phase grid connection or upgrade with the DISCOM."] : []),
+    ],
   };
 }
 

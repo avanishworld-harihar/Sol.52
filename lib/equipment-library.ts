@@ -28,11 +28,19 @@ export const equipmentSourceStateSchema = z.object({
   }).optional(),
 });
 
+export const equipmentAvailabilitySchema = z.object({
+  status: z.enum(["active", "availability_pending", "discontinued"]),
+  evidenceUrl: z.string().url().refine((url) => url.startsWith("https://"), "Use an HTTPS evidence link."),
+  note: z.string().trim().min(1).max(500),
+  checkedAt: z.string().datetime().optional(),
+});
+
 export const equipmentLibrarySchema = z.object({
   schemaVersion: z.literal(1),
   revision: z.number().int().min(1),
   modules: z.array(pvModuleProfileSchema).max(2_000),
   inverters: z.array(inverterProfileSchema).max(2_000),
+  availability: z.record(z.string().min(1).max(120), equipmentAvailabilitySchema).optional(),
   pendingInverters: z.array(z.object({
     manufacturer: z.string(),
     model: z.string(),
@@ -225,9 +233,14 @@ const sungrowSg110cx: InverterProfile = {
 };
 
 
-// Polycab's older 4G-series catalogue lists a 17 kW model. The 2025 range
-// does not list it, and the older sheet omits per-connector current ratings.
-// Keep both electrical suitability and present-day availability under review.
+// Polycab's older 4G brochure lists 15 and 17 kW PSIT models with 22 A per MPPT.
+// A connector rating and present-day availability still need confirmation.
+const POLYCAB_4G_SOURCE = "https://cms.polycab.com/media/mgwapcun/polycab-solar-catalogue.pdf";
+const POLYCAB_4G_AVAILABILITY = {
+  status: "availability_pending",
+  evidenceUrl: POLYCAB_4G_SOURCE,
+  note: "Listed in the older 4G brochure. Confirm local availability and the current limit of the exact string connector with Polycab.",
+} as const;
 const polycabPsit17kLegacy: InverterProfile = {
   id: "polycab-psit-17k-4g-legacy",
   manufacturer: "Polycab",
@@ -251,8 +264,15 @@ const polycabPsit17kLegacy: InverterProfile = {
   revision: 1,
   source: {
     kind: "manufacturer_datasheet",
-    url: "https://cms.polycab.com/media/mgwapcun/polycab-solar-catalogue.pdf",
+    url: POLYCAB_4G_SOURCE,
   },
+};
+const polycabPsit15kLegacy: InverterProfile = {
+  ...polycabPsit17kLegacy,
+  id: "polycab-psit-15k-4g-legacy",
+  model: "PSIT-15K",
+  ratedAcKw: 15,
+  maxPvPowerKw: 18,
 };
 
 // India-market 15 kW model: 21 A single-string input on the second MPPT.
@@ -523,6 +543,7 @@ export const BUILT_IN_EQUIPMENT_LIBRARY: EquipmentLibrary = equipmentLibrarySche
   inverters: [
     ...CURRENT_POLYCAB_GRID_TIE_MODELS,
     ...CURRENT_POLYCAB_HYBRID_MODELS,
+    polycabPsit15kLegacy,
     polycabPsit17kLegacy,
     ...ADDITIONAL_GRID_TIE_MODELS,
     sungrowMg5rl,
@@ -547,8 +568,31 @@ export const BUILT_IN_EQUIPMENT_LIBRARY: EquipmentLibrary = equipmentLibrarySche
     },
   ],
   sources: [],
+  availability: {
+    [polycabPsit15kLegacy.id]: POLYCAB_4G_AVAILABILITY,
+    [polycabPsit17kLegacy.id]: POLYCAB_4G_AVAILABILITY,
+  },
   lastSyncedAt: null,
 });
+
+export function isEquipmentDiscontinued(library: EquipmentLibrary | null | undefined, equipmentId: string): boolean {
+  return library?.availability?.[equipmentId]?.status === "discontinued";
+}
+
+export function setEquipmentAvailability(
+  library: EquipmentLibrary,
+  equipmentId: string,
+  availability: z.infer<typeof equipmentAvailabilitySchema>
+): EquipmentLibrary {
+  if (![...library.modules, ...library.inverters].some((entry) => entry.id === equipmentId)) {
+    throw new Error("Equipment profile not found.");
+  }
+  return equipmentLibrarySchema.parse({
+    ...library,
+    revision: library.revision + 1,
+    availability: { ...library.availability, [equipmentId]: availability },
+  });
+}
 
 function norm(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -577,14 +621,16 @@ export function resolveModuleProfile(
   const model = equipmentModelKey(input.model);
   const fitsModule = (entry: PvModuleProfile) => entry.watt === Math.round(input.watt) &&
     (!manufacturer || manufacturer === "unspecified" || equipmentManufacturerKey(entry.manufacturer) === manufacturer);
-  if (byId && fitsModule(byId)) return byId;
+  if (byId && !isEquipmentDiscontinued(library, byId.id) && fitsModule(byId)) return byId;
   const knownModel = library.modules.some((entry) => model && equipmentModelKey(entry.model) === model);
   const exact = library.modules.find(
     (entry) =>
-      fitsModule(entry) && (!model || equipmentModelKey(entry.model) === model)
+      !isEquipmentDiscontinued(library, entry.id) && fitsModule(entry) &&
+      (model ? equipmentModelKey(entry.model) === model : library.availability?.[entry.id]?.status !== "availability_pending")
   );
   const auto = !model || knownModel || input.catalogId
-    ? library.modules.find((entry) => fitsModule(entry) && entry.verification === "verified")
+    ? library.modules.find((entry) => fitsModule(entry) && entry.verification === "verified" &&
+        !isEquipmentDiscontinued(library, entry.id) && library.availability?.[entry.id]?.status !== "availability_pending")
     : undefined;
   return exact ?? auto ?? buildIndicativeModuleProfile({ ...input, model: knownModel || input.catalogId ? undefined : input.model });
 }
@@ -602,6 +648,7 @@ export function matchingInverterProfiles(library: EquipmentLibrary, input: Inver
   const model = equipmentModelKey(input.model);
   const phase = proposalInverterPhase(input.ratedAcKw, input.phase);
   const candidates = library.inverters.filter((entry) =>
+    !isEquipmentDiscontinued(library, entry.id) &&
     entry.source.kind !== "design_envelope" &&
     (entry.application !== "hybrid" || entry.id === input.catalogId || (model && equipmentModelKey(entry.model) === model)) &&
     (entry.gridConnectionVoltageV == null || entry.gridConnectionVoltageV <= 500) &&
@@ -617,7 +664,8 @@ export function matchingInverterProfiles(library: EquipmentLibrary, input: Inver
   // A model name which is absent from the catalog is a request for review.
   // A known model that no longer matches the quote can be replaced by the same make.
   if (model && !input.catalogId && !library.inverters.some((entry) => equipmentModelKey(entry.model) === model)) return [];
-  return byMake.sort((a, b) => Number(b.verification === "verified") - Number(a.verification === "verified"));
+  return byMake.filter((entry) => library.availability?.[entry.id]?.status !== "availability_pending")
+    .sort((a, b) => Number(b.verification === "verified") - Number(a.verification === "verified"));
 }
 
 export function resolveInverterProfile(library: EquipmentLibrary, input: InverterSelection): InverterProfile {

@@ -6,11 +6,11 @@ import {
   SQ_FT_PER_SQ_M,
 } from "@/lib/equipment-engineering";
 import { emptyMonthlyUnits } from "@/lib/bill-parse";
-import { BUILT_IN_EQUIPMENT_LIBRARY, resolveInverterProfile, resolveModuleProfile } from "@/lib/equipment-library";
+import { BUILT_IN_EQUIPMENT_LIBRARY, resolveInverterProfile, resolveModuleProfile, setEquipmentAvailability } from "@/lib/equipment-library";
 import { parseInverterDatasheetText, parseModuleDatasheetText } from "@/lib/equipment-datasheet-parser";
 import { moduleCountForPlant } from "@/lib/commercial-bom-panels";
-import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
-import { buildProposalEquipmentSnapshot, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
+import { explainEngineeringInHindi, minimumInverterRequirementsInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
+import { buildProposalEquipmentSnapshot, calculateProposalEquipmentBasis, getProposalEquipmentBasis, proposalEquipmentSnapshotMatchesBasis } from "@/lib/proposal-equipment-snapshot";
 import { summarizeProposalDeck } from "@/lib/proposal-ppt";
 import { CURRENT_POLYCAB_GRID_TIE_MODELS, CURRENT_POLYCAB_HYBRID_MODELS } from "@/lib/equipment-catalog-inverters";
 import { buildGoldenBom } from "@/lib/executive-premium-editorial/golden-quote-details";
@@ -209,10 +209,66 @@ export function validateEquipmentEngineeringGuards(): string[] {
     errors.push("[equipment-engineering] 22 quoted Waaree modules must be rejected against Polycab's MPPT 1 current limit");
   }
   const suggested = recommendCompatibleInverters(BUILT_IN_EQUIPMENT_LIBRARY, incompatible, "three_phase");
+  const polycabHybrid = recommendCompatibleInverters(BUILT_IN_EQUIPMENT_LIBRARY, incompatible, "three_phase", "same_brand_hybrid")
+    .find(({ inverter }) => inverter.model === "PHIT-15K-ETLV");
+  const highRearGain = calculateEquipmentEngineering({
+    targetAcKw: 15, moduleCountOverride: quotedModules, module: waaree700, inverter: polycab15,
+    siteInputs: { rearCurrentGainPct: 18 },
+  });
+  if (!polycabHybrid || polycabHybrid.design.stringSizes.join("+") !== "11+11" ||
+      polycabHybrid.inverter.mpptInputs?.length !== 4 || polycabHybrid.inverter.mpptInputs.some((input) => input.maxInputCurrentA !== 20) ||
+      suggested.some(({ inverter }) => inverter.application === "hybrid") ||
+      recommendCompatibleInverters(BUILT_IN_EQUIPMENT_LIBRARY, highRearGain, "three_phase", "same_brand_hybrid").length > 0) {
+    errors.push("[equipment-engineering] Polycab hybrid must be shown separately only if the 22-panel layout fits site current limits");
+  }
+  if (polycabHybrid?.inverter.source.url) {
+    const discontinued = setEquipmentAvailability(BUILT_IN_EQUIPMENT_LIBRARY, polycabHybrid.inverter.id, {
+      status: "discontinued", evidenceUrl: polycabHybrid.inverter.source.url, note: "Test evidence",
+    });
+    const basis = {
+      targetAcKw: 15, moduleCountOverride: quotedModules,
+      module: { catalogId: waaree700.id, watt: waaree700.watt },
+      inverter: { catalogId: polycabHybrid.inverter.id, ratedAcKw: 15, phase: polycabHybrid.inverter.phase },
+    };
+    const prior = calculateProposalEquipmentBasis(basis, BUILT_IN_EQUIPMENT_LIBRARY);
+    const after = calculateProposalEquipmentBasis(basis, discontinued);
+    if (!proposalEquipmentSnapshotMatchesBasis(prior, basis) || after.status !== "invalid" || after.stringCount !== 0 ||
+        !after.discontinuedEquipment?.includes("Polycab PHIT-15K-ETLV") ||
+        !discontinued.inverters.some(({ id }) => id === polycabHybrid.inverter.id) ||
+        recommendCompatibleInverters(discontinued, incompatible, "three_phase", "same_brand_hybrid").length > 0) {
+      errors.push("[equipment-engineering] discontinued models must be kept for history and excluded from new designs and recommendations");
+    }
+  }
   const solis = suggested.find(({ inverter }) => inverter.model === "S5-GR3P15K(21A)");
   if (!solis || solis.design.moduleCount !== 22 || solis.design.stringSizes.join("+") !== "11+11" ||
       !explainEngineeringInHindi(incompatible).includes("15 A")) {
     errors.push("[equipment-engineering] Hindi guidance must suggest a verified 15 kW inverter for the 22-panel case");
+  }
+  const voltageBlocked = calculateEquipmentEngineering({
+    targetAcKw: 15,
+    moduleCountOverride: quotedModules,
+    module: waaree700,
+    inverter: { ...polycab15, startupVoltageV: 450, maxDcVoltageV: 350 },
+  });
+  const shortCircuitBlocked = calculateEquipmentEngineering({
+    targetAcKw: 15,
+    moduleCountOverride: quotedModules,
+    module: waaree700,
+    inverter: {
+      ...polycab15,
+      mpptInputs: polycab15.mpptInputs?.map((input) => ({
+        ...input, maxInputCurrentA: 30, maxInputCurrentPerStringA: 30, maxShortCircuitCurrentA: 20,
+      })),
+    },
+  });
+  const voltageExplanation = explainEngineeringInHindi(voltageBlocked);
+  const currentExplanation = explainEngineeringInHindi(shortCircuitBlocked);
+  const minimum = minimumInverterRequirementsInHindi(incompatible).join(" ");
+  if (!voltageExplanation.includes("गर्मी") || !voltageExplanation.includes("ठंड") ||
+      !currentExplanation.includes("शॉर्ट-सर्किट सीमा 20 A") ||
+      !minimum.includes(`${incompatible.site?.designStringOperatingA} A`) ||
+      !minimum.includes(`${incompatible.site?.designStringShortCircuitA} A`)) {
+    errors.push("[equipment-engineering] guidance must distinguish hot/cold voltage limits from short-circuit current and state the panel string requirements");
   }
   if (solis) {
     const sameBrandFixture = {
@@ -229,8 +285,10 @@ export function validateEquipmentEngineeringGuards(): string[] {
     }
   }
   const sameBrandLeads = recommendSameBrandModelsToCheck(BUILT_IN_EQUIPMENT_LIBRARY, incompatible, "three_phase");
+  const legacy15 = sameBrandLeads.find(({ inverter }) => inverter.id === "polycab-psit-15k-4g-legacy");
   const polycab17 = sameBrandLeads.find(({ inverter }) => inverter.model === "PSIT-17K");
-  if (!polycab17 || polycab17.design.status !== "indicative" ||
+  if (legacy15?.design.status !== "indicative" || legacy15.design.stringSizes.join("+") !== "11+11" ||
+      !polycab17 || polycab17.design.status !== "indicative" ||
       polycab17.design.moduleCount !== 22 || polycab17.design.stringSizes.join("+") !== "11+11" ||
       sameBrandLeads.some(({ inverter }) => inverter.ratedAcKw > 17) ||
       suggested.some(({ inverter }) => inverter.ratedAcKw > 17)) {

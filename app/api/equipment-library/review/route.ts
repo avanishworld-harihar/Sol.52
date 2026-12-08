@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { approveEquipmentCandidate } from "@/lib/equipment-library";
-import { getEquipmentLibrary, saveEquipmentLibrary } from "@/lib/equipment-library-store";
+import { approveEquipmentCandidate, equipmentAvailabilitySchema, setEquipmentAvailability } from "@/lib/equipment-library";
+import { getEquipmentLibraryForUpdate, saveEquipmentLibrary } from "@/lib/equipment-library-store";
 
 export const dynamic = "force-dynamic";
 
-const requestSchema = z.object({
-  equipmentId: z.string().min(1).max(120),
-  action: z.literal("approve"),
-});
+const equipmentId = z.string().min(1).max(120);
+const requestSchema = z.discriminatedUnion("action", [
+  z.object({ equipmentId, action: z.literal("approve") }),
+  z.object({ equipmentId, action: z.literal("set_availability"), availability: equipmentAvailabilitySchema }),
+]);
 
 function authorized(req: NextRequest): boolean {
   const secret = process.env.CRON_SECRET?.trim();
@@ -22,9 +23,11 @@ export async function POST(req: NextRequest) {
   }
   try {
     const payload = requestSchema.parse(await req.json());
-    const current = await getEquipmentLibrary({ requirePersistence: true });
-    const next = approveEquipmentCandidate(current, payload.equipmentId);
-    const persisted = await saveEquipmentLibrary(next);
+    const { library, updatedAt } = await getEquipmentLibraryForUpdate();
+    const next = payload.action === "approve"
+      ? approveEquipmentCandidate(library, payload.equipmentId)
+      : setEquipmentAvailability(library, payload.equipmentId, { ...payload.availability, checkedAt: new Date().toISOString() });
+    const persisted = await saveEquipmentLibrary(next, updatedAt);
     if (!persisted) {
       return NextResponse.json(
         { ok: false, error: "Equipment revision could not be persisted." },

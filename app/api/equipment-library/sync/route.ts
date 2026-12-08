@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getEquipmentLibrary, saveEquipmentLibrary } from "@/lib/equipment-library-store";
+import { getEquipmentLibraryForUpdate, saveEquipmentLibrary } from "@/lib/equipment-library-store";
 import { syncOfficialEquipmentLibrary } from "@/lib/equipment-library-sync";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +16,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   try {
-    const current = await getEquipmentLibrary({ requirePersistence: true });
-    const next = await syncOfficialEquipmentLibrary(current);
-    const persisted = await saveEquipmentLibrary(next);
+    const { library, updatedAt } = await getEquipmentLibraryForUpdate();
+    const next = await syncOfficialEquipmentLibrary(library);
+    const persisted = await saveEquipmentLibrary(next, updatedAt);
     if (!persisted) {
       return NextResponse.json(
         { ok: false, error: "Equipment library sync could not be persisted." },

@@ -74,6 +74,7 @@ const polycabSm3Sm4: Family = {
   ...polycabThreePhase, source: POLYCAB_CMS + "pxjltjfn/polycab_inverter_3ph_12kw-30kw_v4.pdf",
   datasheetDetails: undefined,
 };
+const POLYCAB_15K_SM3_SPEC = POLYCAB_CMS + "dtgfzdnv/psit15ksm3-spec-01.pdf";
 
 const polycabCommercial: Family = {
   ...polycabThreePhase, startV: 200, mpptV: [180, 1000], datasheetDetails: undefined,
@@ -103,7 +104,12 @@ export const CURRENT_POLYCAB_GRID_TIE_MODELS = [
     ...polycabThreePhase, source: POLYCAB_CMS + "exqddovi/polycab_inverter_3ph_5kw-10kw_2mppt_v3.pdf",
     datasheetDetails: { ...polycabThreePhase.datasheetDetails, peakEfficiencyPct: 98.2, monitoring: "RS485 · optional Wi-Fi / 4G / LAN" },
   }, `PSIT-${rating}K-SM2`, rating, inputs([1, 15, 20], [1, 15, 20]))),
-  ...[12, 15].map((rating) => makeProfile(polycabSm3Sm4, `PSIT-${rating}K-SM3`, rating, inputs([1, 15, 20], [2, 30, 40]))),
+  makeProfile(polycabSm3Sm4, "PSIT-12K-SM3", 12, inputs([1, 15, 20], [2, 30, 40])),
+  {
+    ...makeProfile({ ...polycabSm3Sm4, source: POLYCAB_15K_SM3_SPEC }, "PSIT-15K-SM3", 15,
+      inputs([1, 15, 20], [2, 30, 40]), { maxPowerVoltage: [340, 850] }),
+    revision: 3,
+  },
   ...[20, 25].map((rating) => makeProfile(polycabSm3Sm4, `PSIT-${rating}K-SM4`, rating, inputs([2, 30, 40], [2, 30, 40]))),
   makeProfile(polycabSm3Sm4, "PSIT-30K-SM4", 30, inputs([2, 40, 50], [2, 30, 37.5])),
   ...[40, 50, 60].map((rating) => makeProfile(

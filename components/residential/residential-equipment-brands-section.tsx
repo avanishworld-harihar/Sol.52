@@ -10,12 +10,13 @@ import {
 import { wireBrandDisplayName } from "@/lib/residential-deck-helpers";
 import {
   equipmentManufacturerKey,
+  isEquipmentDiscontinued,
   type EquipmentLibrary,
 } from "@/lib/equipment-library";
 import { EngineeringExplainer } from "@/components/proposals/os/engineering-explainer";
-import { DEFAULT_DESIGN_CELL_TEMPERATURES, proposalInverterPhase, siteEngineeringInputsSchema } from "@/lib/equipment-engineering";
+import { DEFAULT_DESIGN_CELL_TEMPERATURES, proposalInverterPhase, siteEngineeringInputsSchema, type InverterProfile } from "@/lib/equipment-engineering";
 import { calculateProposalEquipmentBasis } from "@/lib/proposal-equipment-snapshot";
-import { explainEngineeringInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
+import { explainEngineeringInHindi, minimumInverterRequirementsInHindi, recommendCompatibleInverters, recommendSameBrandModelsToCheck } from "@/lib/equipment-guidance";
 import { moduleCountForResidential } from "@/lib/residential-solar-engine";
 import {
   addInverterPresetToCatalog,
@@ -159,6 +160,14 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
       : [],
     [equipmentLibrary, liveEngineering]
   );
+  const sameBrandHybridOptions = useMemo(() =>
+    equipmentLibrary && liveEngineering?.status === "invalid" && liveEngineering.inverter.application !== "hybrid"
+      ? recommendCompatibleInverters(equipmentLibrary, liveEngineering, undefined, "same_brand_hybrid")
+      : [],
+    [equipmentLibrary, liveEngineering]
+  );
+  const availabilityPending = [liveEngineering?.module.id, liveEngineering?.inverter.id].some((id) =>
+    id && equipmentLibrary?.availability?.[id]?.status === "availability_pending");
 
   useEffect(() => {
     let active = true;
@@ -186,6 +195,18 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
 
   function emit(next: ResidentialProposalConfig) {
     onChange(commitInstallerEquipmentSelections(ensureBrandCatalog(next)));
+  }
+
+  function chooseRecommendedInverter(inverter: InverterProfile) {
+    emit({
+      ...config,
+      solar: { ...solar, inverterCapacityKw: inverter.ratedAcKw },
+      inverterBrandOptions: [
+        { brand: inverter.manufacturer },
+        ...invOpts.filter((entry) => equipmentManufacturerKey(entry.brand) !== equipmentManufacturerKey(inverter.manufacturer)),
+      ],
+      equipmentSelection: { ...config.equipmentSelection, inverterCatalogId: inverter.id, inverterModel: inverter.model, inverterPhase: inverter.phase },
+    });
   }
 
   function patch(partial: Partial<ResidentialProposalConfig>) {
@@ -514,9 +535,12 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-white/15 dark:bg-slate-950 dark:text-white"
             >
               <option value="">Auto match by brand + watt</option>
-              {(equipmentLibrary?.modules ?? []).map((entry) => (
-                <option key={entry.id} value={entry.id}>
+              {(equipmentLibrary?.modules ?? []).filter((entry) => !isEquipmentDiscontinued(equipmentLibrary, entry.id) ||
+                entry.id === config.equipmentSelection?.moduleCatalogId).map((entry) => (
+                <option key={entry.id} value={entry.id} disabled={isEquipmentDiscontinued(equipmentLibrary, entry.id)}>
                   {entry.manufacturer} {entry.model} · {entry.watt} W · {entry.verification.replace("_", " ")}
+                  {equipmentLibrary?.availability?.[entry.id]?.status === "availability_pending" ? " · Availability pending" : ""}
+                  {isEquipmentDiscontinued(equipmentLibrary, entry.id) ? " · Discontinued — replace" : ""}
                 </option>
               ))}
             </select>
@@ -551,7 +575,8 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
               className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-900 dark:border-white/15 dark:bg-slate-950 dark:text-white"
             >
               <option value="">Auto match by brand + capacity</option>
-              {(equipmentLibrary?.inverters ?? []).filter((entry) => entry.source.kind !== "design_envelope").sort((a, b) => {
+              {(equipmentLibrary?.inverters ?? []).filter((entry) => entry.source.kind !== "design_envelope" &&
+                (!isEquipmentDiscontinued(equipmentLibrary, entry.id) || entry.id === config.equipmentSelection?.inverterCatalogId)).sort((a, b) => {
                 const selectedBrand = equipmentManufacturerKey(invOpts[0]?.brand);
                 const priority = (brand: string) => brand === selectedBrand ? 0 : brand === "polycab" ? 1 : 2;
                 const brandRank = priority(equipmentManufacturerKey(a.manufacturer)) - priority(equipmentManufacturerKey(b.manufacturer));
@@ -562,11 +587,14 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                   Math.abs(b.ratedAcKw - (solar.inverterCapacityKw ?? solar.plantCapacityKw));
               }).map((entry) => (
                 <option key={entry.id} value={entry.id} disabled={
+                  isEquipmentDiscontinued(equipmentLibrary, entry.id) ||
                   (entry.gridConnectionVoltageV ?? 0) > 500 ||
                   (entry.phase === "single_phase" && proposalInverterPhase(entry.ratedAcKw) === "three_phase")
                 }>
                   {entry.manufacturer} {entry.model} · {entry.ratedAcKw} kW · {entry.phase.replace("_", " ")} · {entry.verification.replace("_", " ")}
                   {entry.application === "hybrid" ? " · Hybrid" : ""}
+                  {equipmentLibrary?.availability?.[entry.id]?.status === "availability_pending" ? " · Availability pending" : ""}
+                  {isEquipmentDiscontinued(equipmentLibrary, entry.id) ? " · Discontinued — replace" : ""}
                   {(entry.gridConnectionVoltageV ?? 0) > 500 ? ` · Utility ${entry.gridConnectionVoltageV} V` : ""}
                 </option>
               ))}
@@ -688,7 +716,7 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-extrabold uppercase tracking-wide text-slate-700 dark:text-slate-200">
                 इंजीनियरिंग जाँच · {liveEngineering.status === "invalid" ? "बदलाव ज़रूरी" :
-                  liveEngineering.status === "indicative" ? "डेटाशीट की पुष्टि बाकी" : "डेटाशीट के आधार पर सही"}
+                  liveEngineering.status === "indicative" ? "प्रारंभिक अनुमान" : "मौजूदा आँकड़ों पर जोड़ पास"}
               </p>
               <p className="text-xs font-bold text-slate-900 dark:text-white">
                 {liveEngineering.moduleCount} modules · {liveEngineering.actualDcKw.toFixed(2)} kWp · DC/AC {liveEngineering.dcAcRatio.toFixed(2)}
@@ -703,6 +731,7 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
               {liveEngineering.site?.inputs.rearCurrentGainPct != null && ` · Rear-side current +${liveEngineering.site.inputs.rearCurrentGainPct}%`}
             </p>
             {liveEngineering.site?.rearCurrentConfirmationPending && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">इस bifacial module के लिए साइट का rear-side current gain भरें।</p>}
+            {availabilityPending && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">चुने गए मॉडल की उपलब्धता की पुष्टि बाकी है। ऑर्डर से पहले निर्माता से पूछें।</p>}
             {liveEngineering.site?.roofAreaCheck === "below_estimate" && <p className="mt-1 text-xs text-amber-800 dark:text-amber-300">सर्वे में मिली उपयोगी छत अनुमानित प्लानिंग क्षेत्र से कम है।</p>}
             {liveEngineering.connectionPhaseUpgradeRequired && <p className="mt-1 text-xs font-semibold text-amber-800 dark:text-amber-300">
               इस प्रस्ताव में तीन-फेज़ इन्वर्टर है। ग्राहक का तीन-फेज़ कनेक्शन या DISCOM अपग्रेड पहले सुनिश्चित करें।
@@ -742,6 +771,10 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                 <p className="mt-1 text-sm leading-relaxed text-slate-800 dark:text-slate-200">
                   {explainEngineeringInHindi(liveEngineering)}
                 </p>
+                <p className="mt-3 text-xs font-bold text-slate-900 dark:text-white">दूसरा इन्वर्टर चुनते समय क्या देखें?</p>
+                <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+                  {minimumInverterRequirementsInHindi(liveEngineering).map((requirement) => <li key={requirement}>{requirement}</li>)}
+                </ul>
                 {sameBrandModelsToCheck.length > 0 ? (
                   <div className="mt-3 space-y-2">
                     <p className="text-xs font-bold text-amber-900 dark:text-amber-200">पहले इसी ब्रांड के मॉडल देखें · पुष्टि बाकी</p>
@@ -752,7 +785,7 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                           उपलब्ध डेटाशीट के MPPT आँकड़ों से {design.mpptAssignments.map(({ mppt, stringSizes }) => `MPPT ${mppt}: ${stringSizes.join("+")}`).join(" · ")} पैनल की योजना बनती है।
                           हर string के connector की करंट सीमा अभी पुष्टि में है; इसे installation के लिए final न मानें।
                           {inverter.ratedAcKw !== liveEngineering.targetAcKw ? ` यह ${liveEngineering.targetAcKw} kW के बजाय ${inverter.ratedAcKw} kW inverter है; उत्पादन और कीमत फिर जाँचें।` : ""}
-                          {inverter.id === "polycab-psit-17k-4g-legacy" ? " यह पुराने Polycab catalogue का मॉडल है; बाजार में उपलब्धता भी निर्माता से पूछें।" : ""}
+                          {equipmentLibrary?.availability?.[inverter.id]?.status === "availability_pending" ? " बाज़ार में उपलब्धता भी निर्माता से पूछें।" : ""}
                         </p>
                         {inverter.source.url ? <a className="mt-1 inline-block font-semibold text-sky-700 underline dark:text-sky-300" href={inverter.source.url} target="_blank" rel="noreferrer">आधिकारिक डेटाशीट देखें ↗</a> : null}
                       </div>
@@ -772,24 +805,35 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                           <p className="text-[11px] text-slate-600 dark:text-slate-300">
                             {design.mpptAssignments.map(({ mppt, stringSizes }) => `MPPT ${mppt}: ${stringSizes.join("+")}`).join(" · ")} पैनल
                           </p>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                            स्ट्रिंग का वोल्टेज गर्मी में कम से कम {design.minStringVmpHotV} V · ठंड में खुली स्ट्रिंग का वोल्टेज अधिकतम {design.maxStringVocColdV} V
+                          </p>
                           {inverter.ratedAcKw !== liveEngineering.targetAcKw ? <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200">क्षमता {liveEngineering.targetAcKw} से {inverter.ratedAcKw} kW होगी; कीमत और ग्रिड स्वीकृति फिर जाँचें।</p> : null}
                           {inverter.source.url ? <a className="text-[11px] font-semibold text-sky-700 underline dark:text-sky-300" href={inverter.source.url} target="_blank" rel="noreferrer">डेटाशीट देखें ↗</a> : null}
                         </div>
-                        <button type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800" onClick={() => emit({
-                          ...config,
-                          solar: { ...solar, inverterCapacityKw: inverter.ratedAcKw },
-                          inverterBrandOptions: [
-                            { brand: inverter.manufacturer },
-                            ...invOpts.filter((entry) => entry.brand.toLowerCase() !== inverter.manufacturer.toLowerCase()),
-                          ],
-                          equipmentSelection: { ...config.equipmentSelection, inverterCatalogId: inverter.id, inverterModel: inverter.model, inverterPhase: inverter.phase },
-                        })}>यह मॉडल चुनें</button>
+                        <button type="button" className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800" onClick={() => chooseRecommendedInverter(inverter)}>यह मॉडल चुनें</button>
                       </div>
                     ))}
                     <p className="text-[11px] text-slate-600 dark:text-slate-300">चुनने के बाद साइट का तापमान, ग्रिड फेज और असली मॉडल नंबर जाँचें।</p>
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">इस क्षमता और फेज में अभी library में कोई दूसरा जाँचा हुआ मॉडल नहीं मिला। Exact datasheet वाला मॉडल जोड़ें या पैनल/inverter संयोजन बदलें।</p>
+                  <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">इस क्षमता और फेज में इसी तरह का दूसरा जाँचा हुआ मॉडल नहीं मिला।</p>
+                )}
+                {sameBrandHybridOptions.length > 0 && (
+                  <div className="mt-3 space-y-2">
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">इसी ब्रांड का हाइब्रिड विकल्प</p>
+                    {sameBrandHybridOptions.map(({ inverter, design }) => (
+                      <div key={inverter.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 p-2 text-xs dark:border-slate-700">
+                        <div>
+                          <p className="font-bold">{inverter.manufacturer} {inverter.model} · {inverter.ratedAcKw} kW</p>
+                          <p>पैनलों का जोड़ {design.stringSizes.join(" + ")} · {design.stringCount} स्ट्रिंग</p>
+                          {inverter.source.url && <a className="font-semibold text-sky-700 underline dark:text-sky-300" href={inverter.source.url} target="_blank" rel="noreferrer">डेटाशीट देखें ↗</a>}
+                        </div>
+                        <button type="button" className="rounded-lg border border-slate-300 px-3 py-2 font-bold dark:border-slate-700" onClick={() => chooseRecommendedInverter(inverter)}>हाइब्रिड मॉडल चुनें</button>
+                      </div>
+                    ))}
+                    <p className="text-xs text-slate-600 dark:text-slate-300">हाइब्रिड चुनने पर कीमत, ग्रिड स्वीकृति और बैटरी का दायरा फिर जाँचें।</p>
+                  </div>
                 )}
               </div>
             ) : null}
@@ -800,18 +844,14 @@ export function ResidentialEquipmentBrandsSection({ config, onChange, isCommerci
                   : "चुने गए पैनल या inverter के exact model की verified datasheet अभी library में नहीं है। यह शुरुआती अनुमान है; ऊपर exact model चुनें।"}
               </p>
             ) : null}
-            {liveEngineering.errors.length > 0 ? (
-              <details className="mt-2 text-[11px] text-red-800 dark:text-red-300">
+            {liveEngineering.errors.length > 0 || liveEngineering.warnings.length > 0 ? (
+              <details className="mt-2 text-[11px] text-slate-700 dark:text-slate-300">
                 <summary className="cursor-pointer font-semibold">तकनीकी विवरण</summary>
                 <ul className="mt-1 list-disc space-y-1 pl-4 leading-relaxed">
-                  {liveEngineering.errors.map((error) => <li key={error}>{error}</li>)}
+                  {liveEngineering.errors.map((error) => <li className="text-red-800 dark:text-red-300" key={error}>{error}</li>)}
+                  {liveEngineering.warnings.map((warning) => <li className="text-amber-900 dark:text-amber-200" key={warning}>{warning}</li>)}
                 </ul>
               </details>
-            ) : null}
-            {liveEngineering.warnings.length > 0 ? (
-              <ul className="mt-2 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-amber-900 dark:text-amber-200">
-                {liveEngineering.warnings.map((warning) => <li key={warning}>{warning}</li>)}
-              </ul>
             ) : null}
           </div>
         ) : null}

@@ -111,6 +111,7 @@ export type EquipmentEngineeringSnapshot = {
   calculatedAt: string;
   proposalBasisKey?: string;
   connectionPhaseUpgradeRequired?: boolean;
+  discontinuedEquipment?: string[];
   status: "verified" | "indicative" | "invalid";
   module: PvModuleProfile;
   inverter: InverterProfile;
@@ -180,6 +181,14 @@ export function calculateEquipmentRoofSpace(
 }
 
 type MpptInput = NonNullable<InverterProfile["mpptInputs"]>[number];
+
+export function getInverterMpptInputs(inverter: InverterProfile): MpptInput[] {
+  return inverter.mpptInputs ?? Array.from({ length: inverter.mpptCount }, () => ({
+    strings: inverter.stringsPerMppt,
+    maxInputCurrentA: inverter.maxInputCurrentPerMpptA,
+    maxShortCircuitCurrentA: inverter.maxShortCircuitCurrentPerMpptA,
+  }));
+}
 
 function planScore(plan: number[][]): number {
   const sizes = plan.flat();
@@ -283,13 +292,7 @@ export function calculateEquipmentEngineering(input: {
   const minModulesPerString = Math.max(1, Math.ceil(
     Math.max(inverter.mpptMinV, inverter.startupVoltageV) / moduleVmpHotV
   ));
-  const mpptInputs: MpptInput[] = inverter.mpptInputs
-    ? inverter.mpptInputs
-    : Array.from({ length: inverter.mpptCount }, () => ({
-        strings: inverter.stringsPerMppt,
-        maxInputCurrentA: inverter.maxInputCurrentPerMpptA,
-        maxShortCircuitCurrentA: inverter.maxShortCircuitCurrentPerMpptA,
-      }));
+  const mpptInputs = getInverterMpptInputs(inverter);
   const errors: string[] = [];
   const warnings: string[] = [];
   if (proposalInverterPhase(inverter.ratedAcKw) === "three_phase" && inverter.phase !== "three_phase") {

@@ -7,6 +7,7 @@ import {
 } from "@/lib/design-panel-catalog-store";
 import { mergePanelModuleCatalog, PANEL_MODULE_CATALOG } from "@/lib/panel-module-catalog";
 import { getEquipmentLibrary } from "@/lib/equipment-library-store";
+import { isEquipmentDiscontinued } from "@/lib/equipment-library";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export async function GET() {
     const orgModules = record?.orgModules ?? [];
     const modules = mergePanelModuleCatalog(orgModules);
     const verifiedModules = library.modules.flatMap((entry) =>
-      entry.verification === "verified" && entry.widthMm && entry.heightMm
+      entry.verification === "verified" && !isEquipmentDiscontinued(library, entry.id) && entry.widthMm && entry.heightMm
         ? [{
             catalog_id: entry.id,
             manufacturer: entry.manufacturer,

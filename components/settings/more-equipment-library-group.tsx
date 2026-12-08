@@ -33,7 +33,7 @@ export function MoreEquipmentLibraryGroup() {
   }, []);
 
   useEffect(() => {
-    if (!mounted || library || loading) return;
+    if (!mounted) return;
     let active = true;
     setLoading(true);
     fetch("/api/equipment-library", { cache: "no-store" })
@@ -48,7 +48,7 @@ export function MoreEquipmentLibraryGroup() {
     return () => {
       active = false;
     };
-  }, [library, loading, mounted]);
+  }, [mounted]);
 
   const entries = library ? [...library.modules, ...library.inverters] : [];
   const verified = entries.filter((entry) => entry.verification === "verified").length;
@@ -56,6 +56,8 @@ export function MoreEquipmentLibraryGroup() {
     entries.filter((entry) => entry.verification === "review_required").length;
   const failedSources = library?.sources.filter((source) => source.status === "fetch_failed").length ?? 0;
   const healthySources = library?.sources.filter((source) => source.status === "current").length ?? 0;
+  const discontinued = entries.filter((entry) => library?.availability?.[entry.id]?.status === "discontinued").length;
+  const availabilityPending = entries.filter((entry) => library?.availability?.[entry.id]?.status === "availability_pending").length;
 
   return (
     <details
@@ -134,8 +136,8 @@ export function MoreEquipmentLibraryGroup() {
                 </p>
               </div>
               <div className="rounded-xl border border-slate-200 p-3 text-xs dark:border-white/10">
-                <p className="font-extrabold uppercase tracking-wide text-slate-500">Update policy</p>
-                <p className="mt-1 font-bold text-slate-900 dark:text-white">Extract → quarantine → approve</p>
+                <p className="font-extrabold uppercase tracking-wide text-slate-500">Model availability</p>
+                <p className="mt-1 font-bold text-slate-900 dark:text-white">{availabilityPending} pending · {discontinued} discontinued</p>
               </div>
               <div className="rounded-xl border border-slate-200 p-3 text-xs dark:border-white/10">
                 <p className="font-extrabold uppercase tracking-wide text-slate-500">Proposal safety</p>
@@ -144,7 +146,9 @@ export function MoreEquipmentLibraryGroup() {
             </div>
 
             <div className="space-y-2">
-              {entries.map((entry) => (
+              {entries.map((entry) => {
+                const availability = library.availability?.[entry.id];
+                return (
                 <div key={entry.id} className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 px-3 py-2.5 dark:border-white/10">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
@@ -153,12 +157,19 @@ export function MoreEquipmentLibraryGroup() {
                     <p className="text-[10px] text-slate-500">
                       {"watt" in entry ? `${entry.watt} W module` : `${entry.ratedAcKw} kW inverter`} · revision {entry.revision}
                     </p>
+                    {availability && <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                      {availability.note} <a className="underline" href={availability.evidenceUrl} target="_blank" rel="noreferrer">Availability source</a>
+                    </p>}
                   </div>
-                  <span className={cn("shrink-0 text-[10px] font-extrabold uppercase tracking-wide", statusTone(entry.verification))}>
-                    {entry.verification.replace("_", " ")}
-                  </span>
+                  <div className="flex shrink-0 flex-col items-end gap-1 text-[10px] font-extrabold uppercase tracking-wide">
+                    <span className={statusTone(entry.verification)}>{entry.verification.replace("_", " ")}</span>
+                    {availability && <span className="text-slate-600 dark:text-slate-300">
+                      {availability.status === "active" ? "Availability confirmed" : availability.status.replace("_", " ")}
+                    </span>}
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {library.sources.some((source) => source.status !== "current") ? (
