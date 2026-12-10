@@ -45,13 +45,15 @@ export function ProjectListFiltersBar({
   onChange,
   totalCount,
   filteredCount,
+  loading,
   className,
 }: {
   activeView: boolean;
   filters: ProjectListFilters;
   onChange: (patch: Partial<ProjectListFilters>) => void;
   totalCount: number;
-  filteredCount: number;
+  filteredCount?: number;
+  loading?: boolean;
   className?: string;
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -83,7 +85,7 @@ export function ProjectListFiltersBar({
     [activeView, filters.health, filters.sort, filters.sortDir, filters.stage]
   );
 
-  const countLabel =
+  const countLabel = loading ? "Loading projects…" : filteredCount === undefined ? "" :
     filteredCount === totalCount
       ? `${totalCount} project${totalCount === 1 ? "" : "s"}`
       : `${filteredCount} of ${totalCount} projects`;

@@ -401,7 +401,7 @@ export async function fetchProjectList(
 }
 
 export async function fetchProjectListPage(url: string): Promise<ProjectListPage> {
-  const res = await apiRequest<ProjectListPage>(url);
+  const res = await apiRequest<ProjectListPage>(url, { signal: AbortSignal.timeout(12_000) });
   if (!res.ok || !res.data) throw new Error(res.error ?? "Could not load projects");
   return res.data;
 }

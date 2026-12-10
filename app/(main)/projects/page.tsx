@@ -143,19 +143,19 @@ function ProjectsBoard() {
   const filters = useMemo(() => readFiltersFromParams(searchParams), [searchParams]);
   const { mutate: mutateGlobal } = useSWRConfig();
   const { session: appSession } = useAppSession();
+  const [projectModal, setProjectModal] = useState<"none" | "edit">("none");
   const [teamMembers, setTeamMembers] = useState<Array<{ user_id: string; phone?: string | null; role: string }>>([]);
 
   useEffect(() => {
-    if (appSession?.gates.canManageTeam !== true) return;
+    if (projectModal !== "edit" || appSession?.gates.canManageTeam !== true) return;
     void fetch("/api/team/members", { cache: "no-store" })
       .then((res) => res.json())
       .then((payload: { data?: { members?: Array<{ user_id: string; phone?: string | null; role: string }> } }) =>
         setTeamMembers(payload.data?.members ?? [])
       )
       .catch(() => setTeamMembers([]));
-  }, [appSession?.gates.canManageTeam]);
+  }, [appSession?.gates.canManageTeam, projectModal]);
 
-  const [projectModal, setProjectModal] = useState<"none" | "edit">("none");
   const [editProject, setEditProject] = useState<ProjectListItem | null>(null);
   const [deleteProjectTarget, setDeleteProjectTarget] = useState<ProjectListItem | null>(null);
   const [projForm, setProjForm] = useState({
@@ -181,8 +181,8 @@ function ProjectsBoard() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("collections");
     const query = params.toString();
-    router.replace(query ? `/projects?${query}` : "/projects", { scroll: false });
-  }, [router, searchParams]);
+    window.history.replaceState(null, "", query ? `/projects?${query}` : "/projects");
+  }, [searchParams]);
 
   const modalFloatingClass =
     "h-12 rounded-xl border-slate-200 bg-white px-4 text-sm font-medium text-slate-800 focus:border-teal-500 focus:ring-teal-200/70";
@@ -206,13 +206,13 @@ function ProjectsBoard() {
     {
       revalidateOnFocus: false,
       revalidateOnReconnect: true,
-      dedupingInterval: 5_000,
-      keepPreviousData: true,
+      dedupingInterval: 30_000,
+      shouldRetryOnError: false,
     }
   );
 
   const { data: viewCounts } = useSWR(
-    PROJECT_VIEW_SUMMARY_KEY,
+    data ? PROJECT_VIEW_SUMMARY_KEY : null,
     fetchProjectViewCounts,
     { revalidateOnFocus: false, dedupingInterval: 30_000 }
   );
@@ -270,9 +270,9 @@ function ProjectsBoard() {
       else params.delete("page");
 
       const qs = params.toString();
-      router.replace(qs ? `/projects?${qs}` : "/projects", { scroll: false });
+      window.history.replaceState(null, "", qs ? `/projects?${qs}` : "/projects");
     },
-    [filters, router, searchParams, view]
+    [filters, searchParams, view]
   );
 
   function setView(next: ProjectsView) {
@@ -283,7 +283,7 @@ function ProjectsBoard() {
     params.delete("health");
     params.delete("stage");
     const qs = params.toString();
-    router.replace(qs ? `/projects?${qs}` : "/projects", { scroll: false });
+    window.history.replaceState(null, "", qs ? `/projects?${qs}` : "/projects");
   }
 
   function closeProjectEditModal() {
@@ -452,12 +452,12 @@ function ProjectsBoard() {
   };
 
   const activeTabDef = TAB_DEFS.find((tab) => tab.id === view) ?? TAB_DEFS[0];
-  const showEmpty = !isLoading && !error && listRows.length === 0;
+  const showEmpty = !!data && !error && listRows.length === 0;
   const hasRawData = (data?.total ?? 0) > 0;
 
   return (
     <>
-      <WorkspacePage tone="projects">
+      <WorkspacePage tone="projects" stagger={false} className="space-y-5 sm:space-y-6 md:space-y-7">
         <WorkspaceStaggerItem>
           <WorkspacePageHero
             tone="projects"
@@ -504,7 +504,7 @@ function ProjectsBoard() {
                         : "bg-slate-200/80 text-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
                     )}
                   >
-                    {counts[tab.id]}
+                    {viewCounts || (data && isActive) ? counts[tab.id] : "—"}
                   </span>
                 </button>
               );
@@ -529,7 +529,8 @@ function ProjectsBoard() {
           filters={filters}
           onChange={updateFilters}
           totalCount={viewCounts?.[view] ?? data?.total ?? 0}
-          filteredCount={data?.total ?? 0}
+          filteredCount={data?.total}
+          loading={isLoading && !data}
         />
 
         {error ? (
@@ -552,7 +553,7 @@ function ProjectsBoard() {
           </Card>
         ) : null}
 
-        {isLoading && !data ? <ProjectListSkeleton count={6} /> : null}
+        {isLoading && !data ? <ProjectListSkeleton count={2} /> : null}
 
         {showEmpty && !hasRawData ? (
           <ProjectListEmpty
@@ -575,7 +576,7 @@ function ProjectsBoard() {
           />
         ) : null}
 
-        {!isLoading && listRows.length > 0 ? (
+        {listRows.length > 0 ? (
           <>
             <ProjectListTable
               projects={listRows}

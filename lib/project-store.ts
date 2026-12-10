@@ -15,7 +15,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { mapLeadIdsToLatestProposalIds, supabase } from "@/lib/supabase";
+import { supabase } from "@/lib/supabase";
 import { calculateProjectHealth } from "@/lib/project-health";
 import type { ProjectHealth } from "@/lib/project-health";
 import type { ProjectStageId, ProjectStageStatus, NmSubstatus } from "@/lib/project-stages";
@@ -668,31 +668,9 @@ function enrichProjectDetailRow(
   };
 }
 
-async function readProposalFallbackForLead(leadId: string | null): Promise<ProposalLeadFallback> {
-  const client = db();
-  if (!client || !leadId?.trim()) return { capacity_kw: null, contract_amount_inr: null };
-  const { data, error } = await client
-    .from("proposals")
-    .select(
-      "system_kw, net_cost_inr, gross_system_cost_inr, proposal_pricing(final_amount_inr)"
-    )
-    .eq("lead_id", leadId)
-    .order("generated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error || !data) return { capacity_kw: null, contract_amount_inr: null };
-
-  const row = data as Record<string, unknown>;
-  const systemKw = Number(row.system_kw);
-  return {
-    capacity_kw: Number.isFinite(systemKw) ? `${systemKw} kW` : null,
-    contract_amount_inr: suggestedContractFromProposalRow(row),
-  };
-}
-
 async function readLatestProposalFallbackByLeadIds(
   leadIds: string[]
-): Promise<Record<string, ProposalLeadFallback>> {
+): Promise<Record<string, ProposalLeadFallback & { proposalId: string }>> {
   const uniq = [...new Set(leadIds.map((id) => id.trim()).filter(Boolean))];
   if (uniq.length === 0) return {};
   const client = db();
@@ -701,18 +679,20 @@ async function readLatestProposalFallbackByLeadIds(
   const { data, error } = await client
     .from("proposals")
     .select(
-      "lead_id, system_kw, net_cost_inr, gross_system_cost_inr, generated_at, proposal_pricing(final_amount_inr)"
+      "id, lead_id, system_kw, net_cost_inr, gross_system_cost_inr, proposal_pricing(final_amount_inr)"
     )
     .in("lead_id", uniq)
-    .order("generated_at", { ascending: false });
+    .order("generated_at", { ascending: false })
+    .order("id", { ascending: false });
   if (error || !Array.isArray(data)) return {};
 
-  const out: Record<string, ProposalLeadFallback> = {};
+  const out: Record<string, ProposalLeadFallback & { proposalId: string }> = {};
   for (const row of data as Record<string, unknown>[]) {
     const leadId = row.lead_id != null ? String(row.lead_id) : "";
     if (!leadId || out[leadId]) continue;
     const systemKw = Number(row.system_kw);
     out[leadId] = {
+      proposalId: String(row.id),
       capacity_kw: Number.isFinite(systemKw) ? `${systemKw} kW` : null,
       contract_amount_inr: suggestedContractFromProposalRow(row),
     };
@@ -834,13 +814,13 @@ export async function getProjectDetail(projectId: string): Promise<ProjectDetail
     /* best-effort */
   }
 
-  const proposalFallback = await readProposalFallbackForLead(project.lead_id);
-  const proposalByLead =
-    project.lead_id ? await mapLeadIdsToLatestProposalIds([project.lead_id]) : {};
+  const fallback = project.lead_id && !project.accepted_order
+    ? (await readLatestProposalFallbackByLeadIds([project.lead_id]))[project.lead_id]
+    : undefined;
 
   return enrichProjectDetailRow(project, {
-    proposalFallback,
-    primaryProposalId: project.lead_id ? proposalByLead[project.lead_id] ?? null : null,
+    proposalFallback: fallback ?? { capacity_kw: null, contract_amount_inr: null },
+    primaryProposalId: fallback?.proposalId ?? null,
     leadName: leads ? String(leads.name ?? "") : null,
     leadPhone: leads ? String(leads.phone ?? "") : null,
     leadCity: leads ? String(leads.city ?? "") : null,
@@ -905,16 +885,14 @@ export async function listProjects(opts: {
   if (error && missingColumnFromPgError(error.message) === "record_type") {
     ({ data, error } = await runQuery(false));
   }
-  if (error || !Array.isArray(data)) return [];
+  if (error || !Array.isArray(data)) {
+    console.warn("[projects] list query failed", error?.code);
+    throw new Error("Could not load projects");
+  }
 
   const rows = filterOutDemoSeedProjects(data as Record<string, unknown>[]);
-  const leadIds = rows
-    .map((row) => (row.lead_id != null ? String(row.lead_id) : ""))
-    .filter(Boolean);
-  const proposalByLead = await mapLeadIdsToLatestProposalIds(leadIds);
-  const proposalFallbackByLead = await readLatestProposalFallbackByLeadIds(
-    leadIds
-  );
+  const legacyLeadIds = rows.flatMap(row => !row.accepted_order && typeof row.lead_id === "string" ? [row.lead_id] : []);
+  const proposalFallbackByLead = await readLatestProposalFallbackByLeadIds(legacyLeadIds);
 
   return rows.map((row) => {
     const leads = row.leads as Record<string, unknown> | null;
@@ -932,7 +910,7 @@ export async function listProjects(opts: {
 
     return enrichProjectDetailRow(project, {
       proposalFallback: fallback ?? { capacity_kw: null, contract_amount_inr: null },
-      primaryProposalId: leadId ? proposalByLead[leadId] ?? null : null,
+      primaryProposalId: fallback?.proposalId ?? null,
       leadName: leads ? String(leads.name ?? "") : null,
       leadPhone: leads ? String(leads.phone ?? "") : null,
       leadCity: leads ? String(leads.city ?? "") : null,
