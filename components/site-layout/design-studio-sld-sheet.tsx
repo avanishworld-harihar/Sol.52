@@ -140,7 +140,7 @@ export function DesignStudioSldSheetSvg({ model }: { model: DesignStudioSldModel
       id: "dcdb",
       x: 168,
       label: "DCDB",
-      sub: `F ${maxFuse}A + SPD`,
+      sub: model.protectionSchedule.length ? `F ${maxFuse}A + SPD` : "Sizing pending",
       fill: "#f5f3ff",
       stroke: "#7c3aed",
     },
@@ -223,7 +223,7 @@ export function DesignStudioSldSheetSvg({ model }: { model: DesignStudioSldModel
               S{String(i + 1).padStart(2, "0")}
             </text>
             <text x={x + 31} y={112} textAnchor="middle" fontSize={7} fill="#c2410c">
-              {row?.modules ?? "—"}×1 · F{row?.dcFuseA ?? "—"}A
+              {row?.modules ?? "—"} modules
             </text>
             <text x={x + 31} y={123} textAnchor="middle" fontSize={7} fill="#9a3412">
               Voc≤{row?.stringVocMaxV ?? "—"}V
@@ -379,7 +379,7 @@ export function DesignStudioSldSheetSvg({ model }: { model: DesignStudioSldModel
             {row.stringImpA} A
           </text>
           <text x={556} y={388 + i * 16} fontSize={7.5} fill="#0f172a">
-            {row.dcFuseA} A
+            {model.protectionSchedule.length ? row.dcFuseA + " A" : "Pending"}
           </text>
           <text x={642} y={388 + i * 16} fontSize={7.5} fill="#0f172a">
             {row.dcKwp.toFixed(3)}

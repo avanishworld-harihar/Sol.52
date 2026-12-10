@@ -83,6 +83,7 @@ export async function persistProposalDeckAfterPricingChange(proposalId: string):
   const pricing = await getProposalPricingByProposalId(proposalId);
   if (!proposal) return false;
 
+  if (proposal.ppt_input?.issuedDesignRevision) return false;
   let ppt = mergeProposalPricingIntoPptInput(proposal.ppt_input, pricing);
   const presetId = proposal.preset_id ?? "residential_smart";
 

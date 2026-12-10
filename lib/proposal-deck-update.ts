@@ -167,6 +167,7 @@ export async function updateProposalDeckFromBody(
 ): Promise<{ ok: boolean; error?: string; code?: "equipment_engineering_invalid" }> {
   const proposal = await getProposalById(proposalId);
   if (!proposal) return { ok: false, error: "not_found" };
+  if (proposal.ppt_input?.issuedDesignRevision) return { ok: false, error: "This proposal was issued from a saved design. Open the linked design and issue a new copy." };
 
   let pptInput = await buildPptInputFromBody(payload, proposal.ppt_input);
   const presetId = payload.presetId ?? proposal.preset_id;

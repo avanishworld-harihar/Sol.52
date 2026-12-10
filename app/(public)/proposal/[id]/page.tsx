@@ -1,3 +1,7 @@
+import { ProposalLinkedSitePlan } from "@/components/proposals/proposal-linked-site-plan";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
+import type { ProjectSiteLayout } from "@/lib/site-layout";
+import type { ProjectPanelLayout } from "@/lib/panel-layout";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { isLeadSurveyCompleteForProposal } from "@/lib/proposal-survey-gate";
@@ -62,8 +66,21 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const proposal = await getProposalById(id);
   if (!proposal) notFound();
 
-  const pricing = await getProposalPricingByProposalId(proposal.id);
+  const design = proposal.ppt_input?.issuedDesignRevision;
+  const pricing = design ? null : await getProposalPricingByProposalId(proposal.id);
   let mergedInput = mergeProposalPricingIntoPptInput(proposal.ppt_input, pricing);
+  const client = design ? createSupabaseAdmin() : null;
+  let sitePlan: { site: ProjectSiteLayout; layout: ProjectPanelLayout } | null = null;
+  if (design && client) {
+    const layoutResult = await client.from("project_panel_layouts").select("*")
+      .eq("project_id", design.projectId).eq("id", design.panelLayoutId).maybeSingle();
+    const layout = layoutResult.data as ProjectPanelLayout | null;
+    if (layout) {
+      const siteResult = await client.from("project_site_layouts").select("*")
+        .eq("project_id", design.projectId).eq("id", layout.site_layout_id).maybeSingle();
+      if (siteResult.data) sitePlan = { site: siteResult.data as ProjectSiteLayout, layout };
+    }
+  }
   const liveSummary = summarizeProposalDeck(mergedInput);
 
   void trackProposalView(id).catch(() => undefined);
@@ -119,7 +136,7 @@ export default async function PublicProposalPage({ params }: PageProps) {
   const billAuditBacked = isProposalBillAuditBacked(mergedInput);
 
   const snapshot = mergedInput.equipmentEngineeringSnapshot;
-  if (!snapshot || !proposalEquipmentSnapshotMatchesBasis(snapshot, getProposalEquipmentBasis(mergedInput, liveSummary))) {
+  if (!snapshot || (!mergedInput.issuedDesignRevision && !proposalEquipmentSnapshotMatchesBasis(snapshot, getProposalEquipmentBasis(mergedInput, liveSummary)))) {
     mergedInput = {
       ...mergedInput,
       equipmentEngineeringSnapshot: buildProposalEquipmentSnapshot(
@@ -152,6 +169,7 @@ export default async function PublicProposalPage({ params }: PageProps) {
         customerName={proposal.customer_name}
         installer={installerProps}
       />
+      {sitePlan && <ProposalLinkedSitePlan {...sitePlan} />}
     </ProposalWatermarkShell>
   );
 }

@@ -34,6 +34,9 @@ import {
   Undo2,
   Unlock,
 } from "lucide-react";
+import { calculateStudioEquipment } from "@/lib/design-studio-equipment";
+import { BUILT_IN_EQUIPMENT_LIBRARY, isEquipmentDiscontinued, type EquipmentLibrary } from "@/lib/equipment-library";
+import { proposalInverterPhase } from "@/lib/equipment-engineering";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -109,6 +112,7 @@ import type {
   PanelSpec,
   PlacedPanel,
   ProjectPanelLayout,
+  SiteLoad,
 } from "@/lib/panel-layout";
 import {
   calculateRoofMetrics,
@@ -119,6 +123,8 @@ import {
 } from "./core/geometry";
 import {
   autoPackPanels,
+  buildBuildablePolygons,
+  validatePanelChanges,
   computePanelCoverageMetrics,
   createManualPanelAt,
   effectiveObstructionRadiusFt,
@@ -483,6 +489,19 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   /** True while a 2-finger pinch is driving Design magnify (skip panel drag). */
   const pinchZoomActiveRef = useRef(false);
   const [mapViewportEl, setMapViewportEl] = useState<HTMLElement | null>(null);
+  const [engineeringLibrary, setEngineeringLibrary] = useState<EquipmentLibrary>(BUILT_IN_EQUIPMENT_LIBRARY);
+  const [inverterId, setInverterId] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch("/api/equipment-library", { signal: controller.signal })
+      .then((response) => response.json())
+      .then((result: ApiEnvelope<EquipmentLibrary>) => {
+        if (result.ok && result.data) setEngineeringLibrary(result.data);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
   const [moduleCatalog, setModuleCatalog] = useState<PanelSpec[]>(PANEL_MODULE_CATALOG);
   const [panelMetrics, setPanelMetrics] = useState({
     remainingAreaSqft: 0,
@@ -524,6 +543,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   const [showPanelOverlays, setShowPanelOverlays] = useState(true);
   const [showObstructionOverlays, setShowObstructionOverlays] = useState(true);
   const [showShadowOverlays, setShowShadowOverlays] = useState(true);
+  const [siteLoads, setSiteLoads] = useState<SiteLoad[]>([]);
   const [mapLabels, setMapLabels] = useState<DesignStudioMapLabel[]>([]);
   const [placingLabel, setPlacingLabel] = useState(false);
   const [labelDraftText, setLabelDraftText] = useState("");
@@ -532,6 +552,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   const showPanelOverlaysRef = useRef(true);
   const showObstructionOverlaysRef = useRef(true);
   const showShadowOverlaysRef = useRef(true);
+  const placementRef = useRef<((panels: PlacedPanel[], anchors: PlacedPanel[]) => PlacedPanel[] | null) | null>(null);
   const mapLabelsRef = useRef<DesignStudioMapLabel[]>([]);
   const labelMarkersRef = useRef<google.maps.Marker[]>([]);
   /** Phase 5 Design pack print preview. */
@@ -581,6 +602,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         setModuleCatalog(loadedCatalog);
 
         setProject(projectJson.data);
+        if (panelJson.ok) setInverterId(panelJson.data?.inverter_catalog_id ?? "");
         const surveyData = surveyJson.ok ? surveyJson.data ?? null : null;
         setSurvey(surveyData);
         setRoofType(
@@ -602,6 +624,8 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         setTargetKw(seededTarget);
         setPackMode("target_kw");
 
+        if (panelJson.ok) setSiteLoads(panelJson.data?.site_loads ?? []);
+        if (panelJson.ok && panelJson.data?.map_labels) setMapLabels(panelJson.data.map_labels);
         const layout = layoutJson.ok ? layoutJson.data ?? null : null;
         setCurrentLayout(layout);
         setSurveyConflictDismissed(false);
@@ -672,6 +696,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             setTiltManual(true);
           }
           setPanelSetbackFt(savedPanel.setback_ft);
+          if (savedPanel.obstruction_clearance_ft != null) setObstructionClearanceFt(savedPanel.obstruction_clearance_ft);
           if (typeof savedPanel.walkway_ft === "number") setPanelWalkwayFt(savedPanel.walkway_ft);
           setMountingType(savedPanel.mounting_type ?? "flush");
           setPlacedPanels(savedPanel.panels_geojson);
@@ -1788,19 +1813,22 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                 dLng = end ? end.lng - drag.startCentroid.lng : 0;
                 dLat = end ? end.lat - drag.startCentroid.lat : 0;
               }
-              pushPanelHistory(placedPanelsRef.current);
-              setPlacedPanels((current) =>
-                current.map((item) => {
-                  if (!movingIds.includes(item.id) || item.is_locked) return item;
-                  const base = drag.footprints[item.id] ?? item.footprint_geojson;
-                  return {
-                    ...item,
-                    footprint_geojson: translateFootprint(base, dLng, dLat),
-                    is_manually_placed: true,
-                  };
-                })
-              );
-              setPanelDirty(true);
+              const before = placedPanelsRef.current;
+              const moved = before.filter((panel) => movingIds.includes(panel.id) && !panel.is_locked).map((panel) => ({
+                ...panel,
+                footprint_geojson: translateFootprint(drag.footprints[panel.id] ?? panel.footprint_geojson, dLng, dLat),
+                is_manually_placed: true,
+              }));
+              const movedIds = new Set(moved.map((panel) => panel.id));
+              const placed = placementRef.current?.(moved, before.filter((panel) => !movedIds.has(panel.id)));
+              if (placed) {
+                pushPanelHistory(before);
+                const updates = new Map(placed.map((panel) => [panel.id, panel]));
+                setPlacedPanels(before.map((panel) => updates.get(panel.id) ?? panel));
+                setPanelDirty(true);
+              } else {
+                setPlacedPanels([...before]);
+              }
             }
           }
           groupDragStartRef.current = null;
@@ -2239,36 +2267,29 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     ]
   );
 
-  const stringingEstimate = useMemo(
-    () =>
-      estimateStringing({
-        panelCount: placedPanels.length,
-        panelSpec,
-      }),
-    [panelSpec, placedPanels.length]
-  );
-
+  const mixedArray = panelOrientation === "east_west" || new Set(placedPanels.map((panel) => panel.section_index)).size > 1;
+  const engineering = useMemo(() => {
+    if (mixedArray) return null;
+    if (!panelDirty && currentPanelLayout?.engineering_snapshot) return currentPanelLayout.engineering_snapshot;
+    return calculateStudioEquipment(engineeringLibrary, panelSpec, placedPanels.length, inverterId);
+  }, [currentPanelLayout?.engineering_snapshot, engineeringLibrary, inverterId, mixedArray, panelDirty, panelSpec, placedPanels.length]);
   const sldSheetModel = useMemo(() => {
-    if (!stringingEstimate) return null;
+    if (!engineering || engineering.status === "invalid") return null;
+    const stringing = estimateStringing({ panelCount: placedPanels.length, panelSpec });
+    if (!stringing) return null;
     return buildDesignStudioSldModel({
+      engineering,
       projectName: project?.official_name || project?.lead_name || "Solar project",
       panelSpec,
-      stringing: stringingEstimate,
+      stringing,
       panelTiltDeg,
       latitudeDeg: center[1],
       longitudeDeg: center[0],
       azimuthDeg: selectedRoofMetrics?.azimuthDeg ?? displayedMetrics?.azimuthDeg ?? null,
     });
-  }, [
-    center,
-    displayedMetrics?.azimuthDeg,
-    panelSpec,
-    panelTiltDeg,
-    project?.lead_name,
-    project?.official_name,
-    selectedRoofMetrics?.azimuthDeg,
-    stringingEstimate,
-  ]);
+  }, [center, displayedMetrics?.azimuthDeg, engineering, panelSpec, panelTiltDeg, placedPanels.length,
+    project?.lead_name, project?.official_name, selectedRoofMetrics?.azimuthDeg]);
+  const stringingEstimate = sldSheetModel?.stringing ?? null;
 
   const areaWarning = displayedMetrics
     ? displayedMetrics.areaSqft < 100
@@ -3042,6 +3063,16 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     setPanelDirty(true);
   }, [pushPanelHistory, state.roof]);
 
+  const acceptPlacement = useCallback((panels: PlacedPanel[], anchors: PlacedPanel[]) => {
+    if (!state.roof) return null;
+    const areas = buildBuildablePolygons(state.roof, state.obstructions, panelSetbackFt + panelWalkwayFt * 0.25, obstructionClearanceFt);
+    const result = validatePanelChanges(areas, panels, anchors);
+    if (result.error) toast.error("Panel does not fit", result.error);
+    return result.panels ?? null;
+  }, [obstructionClearanceFt, panelSetbackFt, panelWalkwayFt, state.obstructions, state.roof, toast]);
+
+  useEffect(() => { placementRef.current = acceptPlacement; }, [acceptPlacement]);
+
   /** Duplicate selected panels with a small NE offset so copies are visible. */
   const duplicateSelectedPanels = useCallback(() => {
     if (mobileViewOnlyRef.current) return;
@@ -3055,11 +3086,11 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     if (selected.length === 0) return;
 
     const stamp = Date.now();
-    const copies: PlacedPanel[] = selected.map((panel, index) => {
+    const candidateCopies: PlacedPanel[] = selected.map((panel, index) => {
       const c = footprintCentroid(panel.footprint_geojson);
       const lat = c?.lat ?? 20;
-      const eastM = 0.55 + index * 0.05;
-      const northM = 0.2;
+      const eastM = (Math.max(panelSpec.width_mm, panelSpec.height_mm) / 1000 + 0.025) * (index + 1);
+      const northM = 0;
       const dLat = northM / 110_540;
       const dLng = eastM / (111_320 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
       return {
@@ -3073,6 +3104,8 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       };
     });
 
+    const copies = acceptPlacement(candidateCopies, current);
+    if (!copies) return;
     pushPanelHistory(current);
     const next = [...current, ...copies];
     setPlacedPanels(next);
@@ -3085,7 +3118,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       `Duplicated ${copies.length} panel${copies.length === 1 ? "" : "s"}`,
       "Copies are selected — drag to place. Snap (magnet) helps align."
     );
-  }, [pushPanelHistory, state.roof, toast]);
+  }, [acceptPlacement, panelSpec.height_mm, panelSpec.width_mm, pushPanelHistory, state.roof, toast]);
 
   const placeManualPanelAt = useCallback(
     (latLng: google.maps.LatLng) => {
@@ -3131,7 +3164,9 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               panelGapMm: 20,
             })
           : panel.footprint_geojson;
-      const nextPanel = { ...panel, footprint_geojson: footprint };
+      const validated = acceptPlacement([{ ...panel, footprint_geojson: footprint }], placedPanelsRef.current);
+      const nextPanel = validated?.[0];
+      if (!nextPanel) return;
       pushPanelHistory(placedPanelsRef.current);
       const next = [...placedPanelsRef.current, nextPanel];
       setPlacedPanels(next);
@@ -3141,7 +3176,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         setPanelMetrics(computePanelCoverageMetrics(state.roof, next));
       }
     },
-    [panelOrientation, panelSpec, pushPanelHistory, state.roof, toast]
+    [acceptPlacement, panelOrientation, panelSpec, pushPanelHistory, state.roof, toast]
   );
 
   useEffect(() => {
@@ -4019,19 +4054,22 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               dLng = snapped.dLng;
               dLat = snapped.dLat;
             }
-            pushPanelHistory(placedPanelsRef.current);
-            setPlacedPanels((current) =>
-              current.map((item) => {
-                if (!panelDrag.ids.includes(item.id) || item.is_locked) return item;
-                const base = panelDrag.footprints[item.id] ?? item.footprint_geojson;
-                return {
-                  ...item,
-                  footprint_geojson: translateFootprint(base, dLng, dLat),
-                  is_manually_placed: true,
-                };
-              })
-            );
-            setPanelDirty(true);
+            const before = placedPanelsRef.current;
+            const moved = before.filter((panel) => panelDrag.ids.includes(panel.id) && !panel.is_locked).map((panel) => ({
+              ...panel,
+              footprint_geojson: translateFootprint(panelDrag.footprints[panel.id] ?? panel.footprint_geojson, dLng, dLat),
+              is_manually_placed: true,
+            }));
+            const movedIds = new Set(moved.map((panel) => panel.id));
+            const placed = placementRef.current?.(moved, before.filter((panel) => !movedIds.has(panel.id)));
+            if (placed) {
+              pushPanelHistory(before);
+              const updates = new Map(placed.map((panel) => [panel.id, panel]));
+              setPlacedPanels(before.map((panel) => updates.get(panel.id) ?? panel));
+              setPanelDirty(true);
+            } else {
+              setPlacedPanels([...before]);
+            }
           } else {
             setPlacedPanels((current) => current.map((panel) => ({ ...panel })));
           }
@@ -4149,70 +4187,33 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         // Snapshot is best-effort — layout save must still succeed.
       }
 
-      const response = await fetch(`/api/projects/${projectId}/site-layout`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          center_lat: center[1],
-          center_lng: center[0],
-          roof_geojson: state.roof,
-          roof_azimuth_deg: state.metrics.azimuthDeg,
-          obstructions_geojson: state.obstructions,
-          roof_area_sqft: state.metrics.areaSqft,
-          map_snapshot_path: mapSnapshotPath,
-        }),
-      });
-      const json = (await response.json()) as ApiEnvelope<ProjectSiteLayout>;
-      if (!json.ok || !json.data) throw new Error(json.error || "Layout could not be saved.");
-
-      const surveyMethod = survey ? "PATCH" : "POST";
-      const shadowFields =
-        placedPanels.length > 0
-          ? buildSurveyShadowFields({
-              panels: placedPanels,
-              obstructions: state.obstructions,
-              latitudeDeg: center[1],
-              longitudeDeg: center[0],
-              plantRoofHeightAglFt: plantRoofHeightFt,
-            })
-          : null;
-      const surveyResponse = await fetch(`/api/projects/${projectId}/survey`, {
-        method: surveyMethod,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          gps_lat: center[1],
-          gps_lng: center[0],
-          roof_area_sqft: state.metrics.areaSqft,
-          roof_type: roofType || null,
-          ...(shadowFields
-            ? {
-                shadow_free_sqft: shadowFields.shadow_free_sqft,
-                shadow_analysis_note: shadowFields.shadow_analysis_note,
-              }
-            : {}),
-        }),
-      });
-      if (surveyResponse.ok && !survey) {
-        const surveyJson = (await surveyResponse.json()) as ApiEnvelope<SurveySummary>;
-        if (surveyJson.data) setSurvey(surveyJson.data);
-      }
-
-      setCurrentLayout(json.data);
-      dispatch({ type: "MARK_SAVED" });
-
-      if (placedPanels.length > 0) {
+      {
         const panelCount = placedPanels.length;
         const dcCapacityKw = (panelCount * panelSpec.wattage) / 1_000;
         const panelResponse = await fetch(`/api/projects/${projectId}/panel-layout`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            site_layout_id: json.data.id,
+            expected_site_layout_id: currentLayout?.id ?? null,
+            site: {
+              center_lat: center[1],
+              center_lng: center[0],
+              roof_geojson: state.roof,
+              roof_azimuth_deg: state.metrics.azimuthDeg,
+              obstructions_geojson: state.obstructions,
+              roof_area_sqft: state.metrics.areaSqft,
+              map_snapshot_path: mapSnapshotPath,
+            },
+            expected_panel_layout_id: currentPanelLayout?.id ?? null,
+            inverter_catalog_id: inverterId || null,
+            map_labels: mapLabels,
+            site_loads: siteLoads,
             panel_spec: panelSpec,
             orientation: panelOrientation,
             tilt_deg: panelTiltDeg,
             mounting_type: mountingType,
             setback_ft: panelSetbackFt,
+            obstruction_clearance_ft: obstructionClearanceFt,
             walkway_ft: panelWalkwayFt,
             panel_gap_mm: 20,
             panels_geojson: placedPanels,
@@ -4222,19 +4223,18 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             coverage_pct: panelMetrics.coveragePct,
           }),
         });
-        const panelJson = (await panelResponse.json()) as ApiEnvelope<ProjectPanelLayout>;
-        if (!panelJson.ok || !panelJson.data) {
+        const panelJson = (await panelResponse.json()) as ApiEnvelope<ProjectPanelLayout> & { site?: ProjectSiteLayout };
+        if (!panelJson.ok || !panelJson.data || !panelJson.site) {
           throw new Error(panelJson.error || "Panel layout could not be saved.");
         }
+        setCurrentLayout(panelJson.site);
+        dispatch({ type: "MARK_SAVED" });
         setCurrentPanelLayout(panelJson.data);
         setPanelDirty(false);
 
         // Phase 5 — push panel layout into Hub project_designs (BOM source of truth).
         try {
-          const stringing = estimateStringing({
-            panelCount,
-            panelSpec,
-          });
+          const savedEngineering = panelJson.data.engineering_snapshot;
           const structureType =
             mountingType === "flush" || mountingType === "elevated" || mountingType === "ground_mount"
               ? mountingType
@@ -4245,15 +4245,15 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               version_label: `Design Studio · Panels V${panelJson.data.version_number}`,
-              revision_notes: `Synced from 2D Design Studio roof V${json.data.version_number}.`,
+              revision_notes: `Synced from 2D Design Studio roof V${panelJson.site.version_number}.`,
               system_kw: Math.round(dcCapacityKw * 100) / 100,
               panel_count: panelCount,
               panel_watt: panelSpec.wattage,
               panel_model: moduleLabel.slice(0, 200) || null,
-              inverter_kw: stringing?.suggestedInverterKw ?? null,
+              inverter_kw: savedEngineering?.inverter.ratedAcKw ?? null,
               structure_type: structureType,
-              string_count: stringing?.stringCount ?? null,
-              modules_per_string: stringing?.modulesPerString ?? null,
+              string_count: savedEngineering?.stringCount ?? null,
+              modules_per_string: savedEngineering?.stringSizes[0] ?? null,
               annual_yield_kwh: yieldEstimate?.annualKwh ?? null,
             }),
           });
@@ -4261,12 +4261,46 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           // Design sync is best-effort — layout/panel save already succeeded.
         }
 
+        try {
+          const surveyMethod = survey ? "PATCH" : "POST";
+          const shadowFields =
+            placedPanels.length > 0
+              ? buildSurveyShadowFields({
+                  panels: placedPanels,
+                  obstructions: state.obstructions,
+                  latitudeDeg: center[1],
+                  longitudeDeg: center[0],
+                  plantRoofHeightAglFt: plantRoofHeightFt,
+                })
+              : null;
+          const surveyResponse = await fetch(`/api/projects/${projectId}/survey`, {
+            method: surveyMethod,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              gps_lat: center[1],
+              gps_lng: center[0],
+              roof_area_sqft: state.metrics.areaSqft,
+              roof_type: roofType || null,
+              ...(shadowFields
+                ? {
+                    shadow_free_sqft: shadowFields.shadow_free_sqft,
+                    shadow_analysis_note: shadowFields.shadow_analysis_note,
+                  }
+                : {}),
+            }),
+          });
+          if (surveyResponse.ok && !survey) {
+            const surveyJson = (await surveyResponse.json()) as ApiEnvelope<SurveySummary>;
+            if (surveyJson.data) setSurvey(surveyJson.data);
+          }
+
+        } catch {
+          // The saved design is already committed. Survey metadata can be updated separately.
+        }
         toast.success(
           "Design saved",
-          `Roof V${json.data.version_number} · Panels V${panelJson.data.version_number} · ${panelCount} modules`
+          `Roof V${panelJson.site.version_number} · Panels V${panelJson.data.version_number} · ${panelCount} modules`
         );
-      } else {
-        toast.success("Site layout saved", `Version ${json.data.version_number} is now current.`);
       }
 
       await clearSiteLayoutDraft(projectId);
@@ -4277,8 +4311,14 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     }
   }, [
     center,
+    currentLayout?.id,
     currentLayout?.map_snapshot_path,
+    currentPanelLayout?.id,
+    inverterId,
+    mapLabels,
+    siteLoads,
     mountingType,
+    obstructionClearanceFt,
     panelMetrics.coveragePct,
     panelMetrics.remainingAreaSqft,
     panelOrientation,
@@ -4308,6 +4348,12 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
 
   return (
     <main className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-100 dark:bg-slate-950">
+      {project?.lead_id && currentPanelLayout?.engineering_snapshot && currentPanelLayout.engineering_snapshot.status !== "invalid" && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-background px-4 py-2 text-xs">
+          <span>Saved design · Rev {currentPanelLayout.version_number}</span>
+          <Link className="font-semibold underline" href={"/proposal?leadId=" + encodeURIComponent(project.lead_id) + "&designProjectId=" + encodeURIComponent(projectId)}>Open linked proposal</Link>
+        </div>
+      )}
       <header className="z-40 shrink-0 border-b border-slate-200 bg-white/95 px-3 py-1.5 backdrop-blur dark:border-white/10 dark:bg-slate-950/95 sm:px-4">
         {!surveyConflictDismissed &&
         survey?.roof_area_sqft != null &&
@@ -5561,6 +5607,34 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               )}
             </div>
 
+            <details className="my-2 rounded-lg border bg-background p-2 text-xs">
+              <summary className="cursor-pointer font-semibold">Site electricity use</summary>
+              {siteLoads.map((load) => (
+                <div key={load.id} className="mt-2 grid grid-cols-2 gap-1 border-b pb-2">
+                  <input aria-label="Load name" maxLength={80} className="col-span-2 rounded border bg-background p-1" value={load.label}
+                    onChange={(event) => { const label = event.target.value; setSiteLoads((items) => items.map((item) => item.id === load.id ? { ...item, label } : item)); setPanelDirty(true); }} />
+                  {([["quantity", "Quantity", 1, 10000], ["watts", "Watts each", 0, 1000000], ["dayHours", "Day hours", 0, 24], ["nightHours", "Night hours", 0, 24]] as const).map(([field, label, min, max]) => (
+                    <label key={field}>{label}<input type="number" min={min} max={max} step={field === "quantity" ? 1 : "any"} className="w-full rounded border bg-background p-1"
+                      value={load[field]} onChange={(event) => { const value = Math.max(min, Math.min(max, Number(event.target.value))); setSiteLoads((items) => items.map((item) => item.id === load.id ? { ...item, [field]: field === "quantity" ? Math.round(value) : value } : item)); setPanelDirty(true); }} /></label>
+                  ))}
+                  <button type="button" className="text-left underline" onClick={() => { setSiteLoads((items) => items.filter((item) => item.id !== load.id)); setPanelDirty(true); }}>Remove</button>
+                </div>
+              ))}
+              <Button type="button" size="sm" variant="outline" className="mt-2" disabled={siteLoads.length >= 100}
+                onClick={() => { setSiteLoads((items) => [...items, { id: crypto.randomUUID(), label: "New load", quantity: 1, watts: 0, dayHours: 0, nightHours: 0 }]); setPanelDirty(true); }}>Add load</Button>
+            </details>
+            <label className="mt-2 block text-xs font-semibold">
+              Inverter model
+              <select className="mt-1 w-full rounded-lg border bg-background p-2 text-xs"
+                value={inverterId} onChange={(event) => { setInverterId(event.target.value); setPanelDirty(true); }}>
+                <option value="">Choose an exact inverter</option>
+                {engineeringLibrary.inverters.filter((entry) => !isEquipmentDiscontinued(engineeringLibrary, entry.id)
+                  && entry.phase === proposalInverterPhase(entry.ratedAcKw, entry.phase)).map((entry) => (
+                  <option key={entry.id} value={entry.id}>{entry.manufacturer} {entry.model} · {entry.phase === "three_phase" ? "3-phase" : "1-phase"}</option>
+                ))}
+              </select>
+            </label>
+            {engineering?.errors.map((error) => <p className="mt-2 text-xs text-red-700 dark:text-red-300" key={error}>{error}</p>)}
             {stringingEstimate ? (
               <div className="mt-3 border-t border-violet-200/80 pt-3 dark:border-violet-800/50">
                 <p className="text-[10px] font-bold uppercase tracking-wide text-violet-700/80 dark:text-violet-300/80">
@@ -5568,9 +5642,9 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                 </p>
                 <div className="mt-2 grid grid-cols-2 gap-2">
                   {[
-                    ["Mod / string", String(stringingEstimate.modulesPerString)],
+                    ["Modules per string", engineering?.stringSizes.join(" + ") ?? "Pending"],
                     ["Strings", String(stringingEstimate.stringCount)],
-                    ["Inv ~kW", stringingEstimate.suggestedInverterKw.toFixed(1)],
+                    ["Inverter AC kW", stringingEstimate.suggestedInverterKw.toFixed(1)],
                     ["DC/AC", stringingEstimate.dcAcRatio.toFixed(2)],
                   ].map(([label, value]) => (
                     <div
@@ -5592,7 +5666,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                 <DesignStudioSldSchematic
                   className="mt-3 text-violet-900 dark:text-violet-100"
                   stringCount={stringingEstimate.stringCount}
-                  modulesPerString={stringingEstimate.modulesPerString}
+                  stringSizes={engineering?.stringSizes ?? []}
                   panelCount={stringingEstimate.panelCount}
                   inverterKw={stringingEstimate.suggestedInverterKw}
                 />
@@ -5607,13 +5681,12 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                   Open engineering SLD · Print / PDF
                 </Button>
                 <p className="mt-1 text-[10px] leading-snug text-violet-800/70 dark:text-violet-200/60">
-                  Full sheet from live panels + stringing. SLD pack stays outside the customer
-                  proposal.
+                  Full sheet shows the selected inverter inputs and string assignments. Site-specific protection sizing needs review.
                 </p>
               </div>
             ) : (
               <p className="mt-3 text-[10px] text-violet-800/70 dark:text-violet-200/60">
-                Place panels to see stringing and studio SLD schematic.
+                {mixedArray ? "Multiple solar areas or east–west arrays need a reviewed string plan." : "Place panels from the verified catalog and choose an inverter to check stringing."}
               </p>
             )}
           </div>

@@ -1,3 +1,4 @@
+import type { EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
 /**
  * Design Studio — Engineering SLD sheet model (v1+).
  * Built from panel layout + stringing estimate. Not for customer proposal.
@@ -141,17 +142,30 @@ export function buildDesignStudioSldModel(opts: {
   longitudeDeg?: number | null;
   azimuthDeg?: number | null;
   injectionVoltageV?: number;
+  engineering?: EquipmentEngineeringSnapshot;
+  drawnAt?: string;
 }): DesignStudioSldModel {
-  const { stringing, panelSpec } = opts;
+  const { panelSpec, engineering } = opts;
+  const stringing = engineering ? {
+    panelCount: engineering.moduleCount,
+    dcKw: engineering.actualDcKw,
+    modulesPerString: Math.max(0, ...engineering.stringSizes),
+    stringCount: engineering.stringCount,
+    assumedVocV: engineering.module.vocV,
+    inverterMaxVocV: engineering.inverter.maxDcVoltageV,
+    suggestedInverterKw: engineering.inverter.ratedAcKw,
+    dcAcRatio: engineering.dcAcRatio,
+    note: engineering.status,
+  } : opts.stringing;
   const moduleVocV = stringing.assumedVocV;
-  const moduleVmpV = assumedModuleVmpV(panelSpec.wattage);
-  const moduleImpA = assumedModuleImpA(panelSpec.wattage, moduleVmpV);
-  const moduleIscA = assumedModuleIscA(moduleImpA);
-  const designVocColdV = Math.round(moduleVocV * 1.15 * 10) / 10;
+  const moduleVmpV = engineering?.module.vmpV ?? assumedModuleVmpV(panelSpec.wattage);
+  const moduleImpA = engineering?.module.impA ?? assumedModuleImpA(panelSpec.wattage, moduleVmpV);
+  const moduleIscA = engineering?.module.iscA ?? assumedModuleIscA(moduleImpA);
+  const designVocColdV = engineering?.moduleVocColdV ?? Math.round(moduleVocV * 1.15 * 10) / 10;
 
   const sizes = distributeStringSizes(stringing.panelCount, stringing.modulesPerString);
-  const mpptCount = Math.min(2, Math.max(1, sizes.length));
-  const strings: SldStringRow[] = sizes.map((modules, index) => {
+  const mpptCount = engineering?.inverter.mpptCount ?? Math.min(2, Math.max(1, sizes.length));
+  const strings: SldStringRow[] = (engineering ? engineering.mpptAssignments.flatMap(({ mppt, stringSizes }) => stringSizes.map((modules) => ({ mppt, modules }))) : sizes.map((modules, index) => ({ modules, mppt: (index % mpptCount) + 1 }))).map(({ modules, mppt }, index) => {
     const stringVocMaxV = Math.round(modules * designVocColdV * 10) / 10;
     const stringVmpV = Math.round(modules * moduleVmpV * 10) / 10;
     const stringImpA = moduleImpA;
@@ -160,7 +174,7 @@ export function buildDesignStudioSldModel(opts: {
       stringNo: index + 1,
       modules,
       inverterNo: 1,
-      mpptNo: (index % mpptCount) + 1,
+      mpptNo: mppt,
       stringVocMaxV,
       stringVmpV,
       stringImpA,
@@ -169,8 +183,8 @@ export function buildDesignStudioSldModel(opts: {
     };
   });
 
-  const threePhase = stringing.suggestedInverterKw > 6;
-  const injectionVoltageV = opts.injectionVoltageV ?? (threePhase ? 415 : 230);
+  const threePhase = engineering ? engineering.inverter.phase === "three_phase" : stringing.suggestedInverterKw > 5;
+  const injectionVoltageV = opts.injectionVoltageV ?? engineering?.inverter.gridConnectionVoltageV ?? (threePhase ? 415 : 230);
   const phaseLabel: "1φ" | "3φ" = threePhase ? "3φ" : "1φ";
   const acLineAmps = threePhase
     ? (stringing.suggestedInverterKw * 1000) / (Math.sqrt(3) * injectionVoltageV * 0.95)
@@ -186,7 +200,7 @@ export function buildDesignStudioSldModel(opts: {
       ? `${stringing.dcKw.toFixed(1)}kW`
       : `${stringing.dcKw.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}kW`;
 
-  const today = new Date();
+  const today = new Date(opts.drawnAt ?? engineering?.calculatedAt ?? Date.now());
   const drawnDate = today.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "2-digit",
@@ -267,17 +281,17 @@ export function buildDesignStudioSldModel(opts: {
     mpptCount,
     stringing,
     strings,
-    dcCableNote: `1C × ${dcSqmm} Sq.mm Cu XLPE/PVC · UV · ${stringing.stringCount} run(s) (+/−)`,
-    acCableNote: threePhase
+    dcCableNote: engineering ? "Cable size pending route and voltage-drop review" : `1C × ${dcSqmm} Sq.mm Cu XLPE/PVC · UV · ${stringing.stringCount} run(s) (+/−)`,
+    acCableNote: engineering ? "AC cable size pending engineer review" : threePhase
       ? `4C × ${acSqmm} Sq.mm Cu PVC · ${injectionVoltageV} V ${phaseLabel}`
       : `2C × ${acSqmm} Sq.mm Cu PVC · ${injectionVoltageV} V ${phaseLabel}`,
-    earthCableNote: "6 Sq.mm Cu (equip) · 25×3 GI (LA / pit)",
-    laNote: "Early streamer / conventional spike — bond to EP-4",
-    earthingNote: "Separate DC / AC / LA earth preferred · ≤1 Ω target (local DISCOM)",
-    earthingPoints,
-    protectionSchedule,
-    equipmentBom,
-    designNotes: [
+    earthCableNote: engineering ? "Earthing design pending engineer review" : "6 Sq.mm Cu (equip) · 25×3 GI (LA / pit)",
+    laNote: engineering ? "Lightning protection pending engineer review" : "Early streamer / conventional spike — bond to EP-4",
+    earthingNote: engineering ? "Earthing arrangement pending site review" : "Separate DC / AC / LA earth preferred · ≤1 Ω target (local DISCOM)",
+    earthingPoints: engineering ? [] : earthingPoints,
+    protectionSchedule: engineering ? [] : protectionSchedule,
+    equipmentBom: engineering ? [equipmentBom[0]!, ["Inverter", engineering.inverter.manufacturer + " " + engineering.inverter.model]] : equipmentBom,
+    designNotes: engineering ? [...engineering.errors, ...engineering.warnings, "Cable and protection ratings require site engineering."] : [
       `Module Voc≈${moduleVocV} V · Vmp≈${moduleVmpV} V · Imp≈${moduleImpA} A · Isc≈${moduleIscA} A (assumed STC).`,
       `Cold Voc factor 1.15 → design string Voc must stay ≤ ${stringing.inverterMaxVocV} V MPPT.`,
       `DC/AC ≈ ${stringing.dcAcRatio} · verify inverter datasheet, ambient derate, and cable length voltage drop.`,

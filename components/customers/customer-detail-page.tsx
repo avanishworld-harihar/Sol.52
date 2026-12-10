@@ -574,7 +574,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
 
       {/* Design Studio — same engine as Project Hub; soft project until Won */}
       <SectionCard
-        title="Design Studio"
+        title="Site & Design"
         icon={MapPinned}
         action={
           <Button
@@ -590,9 +590,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         }
       >
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-          Draw the roof and place panels here — before Won. After Won, the same design shows in
-          the Project tab. Not inside the customer proposal. Opening Studio does not change the
-          CRM pipeline pill (Proposal sent stays Proposal sent).
+          Map the site, place panels and check equipment. Save the layout, then open its linked proposal from Design Studio.
         </p>
       </SectionCard>
 

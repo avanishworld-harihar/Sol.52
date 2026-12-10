@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import type { ProjectPanelLayout } from "@/lib/panel-layout";
 import dynamic from "next/dynamic";
 import { REQUIREMENT_STAGES } from "@/components/proposals/os/builder-stage-bar";
 import { BuilderTools } from "@/components/proposals/os/builder-tools";
@@ -331,6 +333,16 @@ function ProposalPageContent() {
   const searchParams = useSearchParams();
   /** Live query — must stay reactive so Edit proposal for another customer replaces the builder. */
   const urlProposalId = (searchParams.get("proposalId") ?? "").trim();
+  const designProjectId = searchParams.get("designProjectId")?.trim() ?? "";
+  const { data: linkedDesign } = useSWR<ProjectPanelLayout | null>(
+    designProjectId ? "/api/projects/" + encodeURIComponent(designProjectId) + "/panel-layout" : null,
+    async (url: string) => {
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) throw new Error("Design could not be loaded");
+      return (await response.json()).data ?? null;
+    },
+    { refreshInterval: 4000 }
+  );
   const urlLeadId = (searchParams.get("leadId") ?? "").trim();
   useEffect(() => {
     void loadInstallerRateCard();
@@ -2734,12 +2746,50 @@ function ProposalPageContent() {
     }
   }
 
+  useEffect(() => {
+    const snapshot = linkedDesign?.engineering_snapshot;
+    if (!snapshot || snapshot.status === "invalid") return;
+    const applyDesign = (current: ResidentialProposalConfig | null) => {
+      const base = current ?? defaultResidentialConfigForBuilder(snapshot.actualDcKw, "bill");
+      return {
+        ...base,
+        solar: {
+          ...base.solar,
+          brand: snapshot.module.manufacturer,
+          brandId: undefined,
+          plantCapacityKw: snapshot.actualDcKw,
+          inverterCapacityKw: snapshot.inverter.ratedAcKw,
+          watt: snapshot.module.watt,
+          moduleCountOverride: snapshot.moduleCount,
+        },
+        equipmentSelection: {
+          ...base.equipmentSelection,
+          moduleCatalogId: snapshot.module.id,
+          moduleModel: snapshot.module.model,
+          inverterCatalogId: snapshot.inverter.id,
+          inverterModel: snapshot.inverter.model,
+          inverterPhase: snapshot.inverter.phase,
+        },
+        siteEngineering: snapshot.site?.inputs,
+        inverterBrandOptions: [{ brand: snapshot.inverter.manufacturer }],
+      };
+    };
+    setOverrideSolarKw(String(snapshot.actualDcKw));
+    setOverridePanels(String(snapshot.moduleCount));
+    setResidentialConfig(applyDesign);
+    setCommercialPricingConfig(applyDesign);
+  }, [linkedDesign?.engineering_snapshot]);
+
   async function persistProposalToServer(): Promise<{
     id: string;
     shareUrl: string;
     leadCreated: boolean;
     leadId: string | null;
   } | null> {
+    if (designProjectId && (!linkedDesign?.engineering_snapshot || linkedDesign.engineering_snapshot.status === "invalid")) {
+      toast.error("Design needs review", "Save a compatible panel and inverter layout in Design Studio first.");
+      return null;
+    }
     const pricingBlockReason = (() => {
       if (useResidentialCatalog && residentialConfig) {
         return proposalPricingBlocksGeneration(residentialConfig);
@@ -2781,6 +2831,7 @@ function ProposalPageContent() {
       monthlyBillActuals,
     });
     const proposalBody = {
+        ...(designProjectId && linkedDesign ? { designProjectId, panelLayoutRevisionId: linkedDesign.id } : {}),
         customerName,
         location,
         systemKw: effectiveResult.solarKw,
@@ -2815,6 +2866,7 @@ function ProposalPageContent() {
     };
 
     const existingProposalId = (() => {
+      if (designProjectId) return null;
       const deep = deepLinkProposalIdRef.current?.trim() || null;
       if (deep) return deep;
       const family = draftFamilyForPreset(osPresetId);
@@ -3168,6 +3220,13 @@ function ProposalPageContent() {
         />
       )}
 
+      {designProjectId && (
+        <div className="rounded-xl border bg-background p-3 text-sm">
+          <strong>{linkedDesign ? "Linked design · Rev " + linkedDesign.version_number : "Linked design unavailable"}</strong>
+          <p>Saved changes refresh this draft. Review the quote before issuing a new copy.</p>
+          <Link className="underline" href={"/projects/" + encodeURIComponent(designProjectId) + "/design-studio"}>Edit in Design Studio</Link>
+        </div>
+      )}
       {(isCommercialPresetFamily(osPresetId) || useResidentialCatalog) && proposalLayout ? (
         <ProposalReviewSheet
           open={showReviewSheet}

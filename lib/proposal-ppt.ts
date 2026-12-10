@@ -234,6 +234,7 @@ export type PremiumProposalPptInput = {
    * every visual preset renders identical module/string/MPPT numbers even when
    * the online equipment library is updated later.
    */
+  issuedDesignRevision?: { projectId: string; panelLayoutId: string; version: number };
   equipmentEngineeringSnapshot?: import("@/lib/equipment-engineering").EquipmentEngineeringSnapshot | null;
 
   /** Central rate card vs prices locked on this proposal only. */

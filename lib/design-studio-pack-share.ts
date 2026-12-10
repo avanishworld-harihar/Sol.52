@@ -91,7 +91,9 @@ export async function getDesignPackByShareToken(
     .from("project_panel_layouts")
     .select("*")
     .eq("project_id", layout.project_id)
-    .eq("is_current", true)
+    .eq("site_layout_id", layout.id)
+    .order("version_number", { ascending: false })
+    .limit(1)
     .maybeSingle();
 
   const panel = (panelRow as ProjectPanelLayout | null) ?? null;

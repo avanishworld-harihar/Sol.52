@@ -7,7 +7,7 @@
 
 type DesignStudioSldSchematicProps = {
   stringCount: number;
-  modulesPerString: number;
+  stringSizes: number[];
   panelCount: number;
   inverterKw: number;
   className?: string;
@@ -24,7 +24,7 @@ const NODES = [
 
 export function DesignStudioSldSchematic({
   stringCount,
-  modulesPerString,
+  stringSizes,
   panelCount,
   inverterKw,
   className,
@@ -89,8 +89,7 @@ export function DesignStudioSldSchematic({
         })}
       </svg>
       <p className="mt-1.5 text-[10px] leading-snug text-slate-500">
-        {stringCount} string{stringCount === 1 ? "" : "s"} × {modulesPerString} mod
-        {modulesPerString === 1 ? "" : "s"}
+        {stringCount} string{stringCount === 1 ? "" : "s"} · {stringSizes.join(" + ")} modules
         {" · "}
         {panelCount} panels · ~{inverterKw} kW inv
         {" · "}

@@ -1,3 +1,7 @@
+import { buildBuildablePolygons, footprintInsideBuildable } from "@/components/site-layout/core/panel-placement";
+import { calculateRoofMetrics } from "@/components/site-layout/core/geometry";
+import { calculateStudioEquipment } from "@/lib/design-studio-equipment";
+import { getEquipmentLibrary } from "@/lib/equipment-library-store";
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeProjectRequest } from "@/lib/auth/data-access";
 import { z } from "zod";
@@ -83,34 +87,47 @@ export async function PUT(req: NextRequest, ctx: RouteCtx) {
       );
     }
 
-    const { data, error } = await client.rpc("save_project_panel_layout", {
+    if (parsed.site) {
+      const metrics = calculateRoofMetrics(parsed.site.roof_geojson);
+      parsed.site.roof_area_sqft = metrics.areaSqft;
+      const buildable = buildBuildablePolygons(parsed.site.roof_geojson, parsed.site.obstructions_geojson,
+        parsed.setback_ft + parsed.walkway_ft * 0.25, parsed.obstruction_clearance_ft);
+      const ids = new Set<string>();
+      for (const panel of parsed.panels_geojson) {
+        const area = buildable[panel.section_index];
+        if (ids.has(panel.id) || !area || !footprintInsideBuildable(panel.footprint_geojson, area)) {
+          return NextResponse.json({ ok: false, error: "Each panel must be unique and fit inside its solar area and clearances." }, { status: 422 });
+        }
+        ids.add(panel.id);
+      }
+    }
+
+    const singleArray = parsed.orientation !== "east_west" && new Set(parsed.panels_geojson.map((panel) => panel.section_index)).size <= 1;
+    const engineering = singleArray && parsed.inverter_catalog_id
+      ? calculateStudioEquipment(await getEquipmentLibrary(), parsed.panel_spec, parsed.panel_count,
+          parsed.inverter_catalog_id, parsed.site_engineering)
+      : null;
+    const { data, error } = await client.rpc("save_studio_engineering_revision", {
       p_project_id: id,
-      p_site_layout_id: parsed.site_layout_id,
-      p_design_id: parsed.design_id ?? null,
-      p_panel_spec: parsed.panel_spec,
-      p_orientation: parsed.orientation,
-      p_tilt_deg: parsed.tilt_deg,
-      p_mounting_type: parsed.mounting_type,
-      p_setback_ft: parsed.setback_ft,
-      p_walkway_ft: parsed.walkway_ft,
-      p_panel_gap_mm: parsed.panel_gap_mm,
-      p_panels_geojson: parsed.panels_geojson,
-      p_panel_count: parsed.panel_count,
-      p_dc_capacity_kw: parsed.dc_capacity_kw,
-      p_remaining_area_sqft: parsed.remaining_area_sqft,
-      p_coverage_pct: parsed.coverage_pct,
-      p_created_by_id: parsed.created_by_id ?? null,
+      p_layout: parsed,
+      p_engineering: engineering,
     });
+    if (error?.message.includes("design_revision_conflict")) {
+      return NextResponse.json({
+        ok: false,
+        error: "A newer design was saved. Reopen it before saving again.",
+      }, { status: 409 });
+    }
 
     if (error) {
       const message = migrationMissing(error.message)
-        ? "Run migration 070_design_studio_panel_layouts.sql in Supabase."
+        ? "Apply the Design Studio migrations through 103 in Supabase."
         : error.message;
       return NextResponse.json({ ok: false, error: message }, { status: 400 });
     }
 
     return NextResponse.json(
-      { ok: true, data: data as ProjectPanelLayout },
+      { ok: true, data: data.layout as ProjectPanelLayout, site: data.site },
       { status: 201, headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {

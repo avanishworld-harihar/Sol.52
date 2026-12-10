@@ -26,7 +26,7 @@ export async function ensureSldPackShareToken(
 
   const { data: current, error } = await client
     .from("project_panel_layouts")
-    .select("id, share_token")
+    .select("id, share_token, engineering_snapshot, inverter_catalog_id")
     .eq("project_id", projectId)
     .eq("is_current", true)
     .maybeSingle();
@@ -34,7 +34,10 @@ export async function ensureSldPackShareToken(
   if (error) return { ok: false, error: error.message };
   if (!current) return { ok: false, error: "panel_layout_missing" };
 
-  const row = current as { id: string; share_token: string | null };
+  const row = current as Pick<ProjectPanelLayout, "id" | "engineering_snapshot" | "inverter_catalog_id"> & { share_token: string | null };
+  if (!row.share_token && (!row.engineering_snapshot || row.engineering_snapshot.status === "invalid")) {
+    return { ok: false, error: "Select compatible equipment and save before sharing the SLD." };
+  }
   if (row.share_token) {
     return { ok: true, token: row.share_token, layoutId: row.id };
   }
@@ -89,7 +92,7 @@ export async function getSldPackByShareToken(
     .from("project_site_layouts")
     .select("center_lat, center_lng, roof_azimuth_deg")
     .eq("project_id", panel.project_id)
-    .eq("is_current", true)
+    .eq("id", panel.site_layout_id)
     .maybeSingle();
 
   const projectName =
@@ -117,7 +120,11 @@ export async function getSldPackByShareToken(
     roof_azimuth_deg?: number | null;
   } | null;
 
+  if (panel.inverter_catalog_id && (!panel.engineering_snapshot || panel.engineering_snapshot.status === "invalid")) return null;
+
   const model = buildDesignStudioSldModel({
+    engineering: panel.engineering_snapshot ?? undefined,
+    drawnAt: panel.generated_at,
     projectName,
     panelSpec,
     stringing,

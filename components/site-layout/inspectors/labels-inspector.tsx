@@ -39,12 +39,18 @@ export function DesignStudioLabelsInspector({
     <div className="space-y-3">
       <div className="flex items-center gap-1.5">
         <Type className="h-4 w-4 text-slate-500" aria-hidden />
-        <p className="text-xs font-extrabold text-slate-900 dark:text-white">Map labels</p>
+        <p className="text-xs font-extrabold text-slate-900 dark:text-white">Site features</p>
       </div>
       <p className="text-[10px] leading-relaxed text-slate-500">
-        Short pins on the map (e.g. Tank A, North wing). Not a full text editor — max 40
-        characters.
+        Choose a feature or type a custom label, then place it on the map.
       </p>
+      <div className="flex flex-wrap gap-1">
+        {["Home", "Room", "Workshop", "Gaushala", "Garden", "Parking", "Boundary", "Street",
+          "Street light", "Gate", "Inverter", "Meter", "Earth pit", "Lightning arrester"].map((label) => (
+          <Button key={label} type="button" size="sm" variant={draftText === label ? "default" : "outline"}
+            onClick={() => onDraftTextChange(label)}>{label}</Button>
+        ))}
+      </div>
       <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
         Label text
         <input

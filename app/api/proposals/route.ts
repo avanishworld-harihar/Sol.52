@@ -1,3 +1,6 @@
+import { authorizeProjectRequest } from "@/lib/auth/data-access";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
+import type { ProjectPanelLayout } from "@/lib/panel-layout";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { fetchMpAuditOverridesByRef } from "@/lib/mp-bill-audit-fetch";
@@ -64,6 +67,8 @@ const monthlyAuditOverridesSchema = z.object({
 }).optional();
 
 const bodySchema = z.object({
+  designProjectId: z.string().uuid().optional(),
+  panelLayoutRevisionId: z.string().uuid().optional(),
   customerName: z.string().min(1).max(120),
   location: z.string().max(160).default(""),
   systemKw: z.number().min(0).max(10000),
@@ -152,7 +157,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const { salesPremiumStyle: rawSalesPremiumStyle, ...proposalFields } = payload;
+    const { salesPremiumStyle: rawSalesPremiumStyle, designProjectId, panelLayoutRevisionId, ...proposalFields } = payload;
 
     const basePptInput: PremiumProposalPptInput = {
       ...proposalFields,
@@ -163,12 +168,38 @@ export async function POST(req: NextRequest) {
         : {}),
     };
     const summary = summarizeProposalDeck(basePptInput);
-    const equipmentLibrary = await getEquipmentLibrary();
-    const equipmentEngineeringSnapshot = buildProposalEquipmentSnapshot(
-      basePptInput,
-      summary,
-      equipmentLibrary
-    );
+    let issuedDesignRevision: PremiumProposalPptInput["issuedDesignRevision"];
+    let savedDesign: ProjectPanelLayout | undefined;
+    if (designProjectId || panelLayoutRevisionId) {
+      if (!designProjectId || !panelLayoutRevisionId || !payload.leadId) {
+        return NextResponse.json({ ok: false, error: "Customer and saved design revision are required." }, { status: 400 });
+      }
+      const denied = await authorizeProjectRequest(req, designProjectId);
+      if (denied) return denied;
+      const client = createSupabaseAdmin();
+      if (!client) return NextResponse.json({ ok: false, error: "Design storage unavailable." }, { status: 503 });
+      const [projectResult, layoutResult] = await Promise.all([
+        client.from("projects").select("lead_id").eq("id", designProjectId).maybeSingle(),
+        client.from("project_panel_layouts").select("*").eq("project_id", designProjectId).eq("is_current", true).maybeSingle(),
+      ]);
+      if (projectResult.data?.lead_id !== payload.leadId) {
+        return NextResponse.json({ ok: false, error: "Design is not linked to this customer." }, { status: 403 });
+      }
+      savedDesign = layoutResult.data as ProjectPanelLayout | undefined;
+      if (savedDesign?.id !== panelLayoutRevisionId || !savedDesign.engineering_snapshot) {
+        return NextResponse.json({ ok: false, error: "The design changed or needs engineering review. Refresh this draft." }, { status: 409 });
+      }
+      const selection = basePptInput.residentialConfig?.equipmentSelection;
+      if (selection?.moduleCatalogId !== savedDesign.engineering_snapshot.module.id ||
+          selection?.inverterCatalogId !== savedDesign.engineering_snapshot.inverter.id ||
+          summary.panels !== savedDesign.panel_count || summary.panelWatt !== savedDesign.panel_spec.wattage ||
+          Math.abs((summary.inverterKw ?? summary.systemKw) - savedDesign.engineering_snapshot.inverter.ratedAcKw) > 0.001) {
+        return NextResponse.json({ ok: false, error: "Proposal equipment no longer matches the design revision." }, { status: 409 });
+      }
+      issuedDesignRevision = { projectId: designProjectId, panelLayoutId: savedDesign.id, version: savedDesign.version_number };
+    }
+    const equipmentEngineeringSnapshot = savedDesign?.engineering_snapshot ??
+      buildProposalEquipmentSnapshot(basePptInput, summary, await getEquipmentLibrary());
     if (equipmentEngineeringSnapshot.status === "invalid") {
       return NextResponse.json(
         {
@@ -188,6 +219,7 @@ export async function POST(req: NextRequest) {
     const pptInput: PremiumProposalPptInput = {
       ...basePptInput,
       equipmentEngineeringSnapshot,
+      issuedDesignRevision,
     };
 
     const scope = await resolveOrgScope(req);
@@ -292,28 +324,30 @@ export async function POST(req: NextRequest) {
      * Best-effort: a failure here must NOT block returning the proposal to
      * the caller (the share link is the user-facing artifact).
      */
-    let projectId: string | null = null;
+    let projectId: string | null = issuedDesignRevision?.projectId ?? null;
     if (payload.leadId) {
       const detail = payload.location?.trim() || null;
       try {
-        const project = await upsertPipelineProject({
-          lead_id: payload.leadId,
-          official_name: payload.customerName,
-          capacity_kw: `${payload.systemKw} kW`,
-          contract_amount_inr:
-            payload.netCostInr ??
-            payload.grossSystemCostInr ??
-            null,
-          detail: detail ?? undefined,
-          status: "pending",
-          install_progress: 10,
-          next_action: SITE_SURVEY_NEXT_ACTION,
-          dashboard_visible: false,
-          record_type: "draft",
-          project_origin: "proposal",
-        });
-        if (project && typeof project["id"] === "string") {
-          projectId = project["id"] as string;
+        if (!issuedDesignRevision) {
+          const project = await upsertPipelineProject({
+            lead_id: payload.leadId,
+            official_name: payload.customerName,
+            capacity_kw: `${payload.systemKw} kW`,
+            contract_amount_inr:
+              payload.netCostInr ??
+              payload.grossSystemCostInr ??
+              null,
+            detail: detail ?? undefined,
+            status: "pending",
+            install_progress: 10,
+            next_action: SITE_SURVEY_NEXT_ACTION,
+            dashboard_visible: false,
+            record_type: "draft",
+            project_origin: "proposal",
+          });
+          if (project && typeof project["id"] === "string") {
+            projectId = project["id"] as string;
+          }
         }
       } catch (err) {
         console.warn("[proposals POST] pipeline upsert failed:", err);

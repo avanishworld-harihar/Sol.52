@@ -510,6 +510,24 @@ function footprintOverlapsPreserve(
   return false;
 }
 
+export function validatePanelChanges(
+  areas: ReturnType<typeof buildBuildablePolygons>,
+  panels: PlacedPanel[],
+  anchors: PlacedPanel[]
+): { panels: PlacedPanel[]; error?: undefined } | { panels?: undefined; error: string } {
+  const accepted: PlacedPanel[] = [];
+  for (const panel of panels) {
+    const section = areas.findIndex((area) => area && footprintInsideBuildable(panel.footprint_geojson, area));
+    if (section < 0) return { error: "The whole panel must clear the solar area edge, setback and obstructions." };
+    const candidate = polygon(panel.footprint_geojson.coordinates);
+    if (footprintOverlapsPreserve(candidate, anchors) || footprintOverlapsPreserve(candidate, accepted)) {
+      return { error: "Panels overlap. Move them apart before placing." };
+    }
+    accepted.push({ ...panel, section_index: section });
+  }
+  return { panels: accepted };
+}
+
 function packSection(args: {
   sectionIndex: number;
   buildable: Buildable;

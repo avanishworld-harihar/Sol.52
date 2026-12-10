@@ -35,6 +35,8 @@ const {
 } = require("../components/site-layout/core/geometry.ts");
 const {
   autoPackPanels,
+  buildBuildablePolygons,
+  validatePanelChanges,
   createManualPanelAt,
   footprintInsideBuildable,
 } = require("../components/site-layout/core/panel-placement.ts");
@@ -65,6 +67,46 @@ assert.equal(
   null,
   "a malformed roof void must invalidate the polygon, not disappear"
 );
+
+const secondRoof = { ...normalized, coordinates: normalized.coordinates.map((ring) =>
+  ring.map(([lng, lat]) => [lng + 0.002, lat])) };
+const solarAreas = buildBuildablePolygons({
+  type: "MultiPolygon",
+  coordinates: [normalized.coordinates, secondRoof.coordinates],
+}, []);
+const movablePanel = createManualPanelAt({
+  lng: 77.0025, lat: 23.0005, orientation: "portrait",
+  panelSpec: { model: "Test", wattage: 550, width_mm: 1100, height_mm: 2200 },
+  sectionIndex: 0,
+});
+assert.ok(movablePanel);
+const movedPanel = validatePanelChanges(solarAreas, [movablePanel], []);
+assert.equal(movedPanel.panels[0].section_index, 1, "the destination determines the section");
+assert.match(validatePanelChanges(solarAreas, [movablePanel], [movablePanel]).error, /overlap/i);
+
+const { BUILT_IN_EQUIPMENT_LIBRARY } = require("../lib/equipment-library.ts");
+const { buildDesignStudioSldModel } = require("../lib/design-studio-sld-model.ts");
+const { calculateStudioEquipment } = require("../lib/design-studio-equipment.ts");
+const { estimateStringing } = require("../lib/design-studio-stringing.ts");
+const datedModule = BUILT_IN_EQUIPMENT_LIBRARY.modules.find((entry) => entry.watt === 700 && entry.widthMm && entry.heightMm);
+const hybrid = BUILT_IN_EQUIPMENT_LIBRARY.inverters.find((entry) => entry.model === "PHIT-15K-ETLV");
+assert.ok(datedModule && hybrid, "expected regression fixtures in the equipment catalog");
+const exactPanel = {
+  catalog_id: datedModule.id, manufacturer: datedModule.manufacturer, model: datedModule.model,
+  wattage: datedModule.watt, width_mm: datedModule.widthMm, height_mm: datedModule.heightMm,
+};
+const engineering = calculateStudioEquipment(BUILT_IN_EQUIPMENT_LIBRARY, exactPanel, 22, hybrid.id);
+assert.ok(engineering && engineering.status !== "invalid");
+const sld = buildDesignStudioSldModel({
+  engineering, projectName: "Regression site", panelSpec: exactPanel, panelTiltDeg: 15,
+  stringing: estimateStringing({ panelSpec: exactPanel, panelCount: 22 }),
+});
+assert.equal(sld.phaseLabel, "3φ");
+assert.equal(sld.mpptCount, 4);
+assert.equal(sld.dcCapacityKwp, 15.4);
+assert.deepEqual(sld.strings.map((row) => [row.mpptNo, row.modules]),
+  engineering.mpptAssignments.flatMap((entry) => entry.stringSizes.map((size) => [entry.mppt, size])));
+assert.equal(sld.protectionSchedule.length, 0, "site protection must await review");
 
 const shortEdgeFirst = normalizeRoofPolygon({
   type: "Polygon",
