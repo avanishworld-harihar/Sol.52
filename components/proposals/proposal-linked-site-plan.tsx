@@ -22,7 +22,7 @@ export function ProposalLinkedSitePlan({ site, layout }: {
   const project = ([lng, lat]: number[]) => [20 + (lng * eastScale - minX) / scale, 20 + (maxY - lat) / scale];
   const path = (rings: number[][][]) => rings.map((ring) => "M" + ring.map((point) => project(point).join(",")).join("L") + "Z").join(" ");
   return (
-    <section aria-label="Saved site plan" className="mx-auto my-5 max-w-[210mm] bg-white p-8 text-slate-900 print:break-before-page">
+    <section data-issued-site-plan="" aria-label="Saved site plan" className="mx-auto my-5 max-w-[210mm] bg-white p-8 text-slate-900 print:break-before-page">
       <p className="text-xs font-semibold uppercase tracking-wide text-teal-700">Design revision {layout.version_number}</p>
       <h2 className="mb-4 mt-2 text-3xl font-semibold">Your solar site plan</h2>
       <div className="grid grid-cols-3 gap-3 border-y border-slate-200 py-4 text-sm">

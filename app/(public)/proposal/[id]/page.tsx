@@ -78,7 +78,22 @@ export default async function PublicProposalPage({ params }: PageProps) {
     if (layout) {
       const siteResult = await client.from("project_site_layouts").select("*")
         .eq("project_id", design.projectId).eq("id", layout.site_layout_id).maybeSingle();
-      if (siteResult.data) sitePlan = { site: siteResult.data as ProjectSiteLayout, layout };
+      if (siteResult.data) {
+        const site = siteResult.data as ProjectSiteLayout;
+        sitePlan = { site, layout };
+        mergedInput = {
+          ...mergedInput,
+          residentialTechnicalSpecs: {
+            ...mergedInput.residentialTechnicalSpecs,
+            mounting: {
+              ...mergedInput.residentialTechnicalSpecs?.mounting,
+              siteLat: site.center_lat ?? undefined,
+              actualTiltDeg: layout.tilt_deg,
+              type: layout.mounting_type,
+            },
+          },
+        };
+      }
     }
   }
   const liveSummary = summarizeProposalDeck(mergedInput);

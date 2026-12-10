@@ -737,6 +737,9 @@ export async function buildAtelierProposalPdf(options: {
   if (sections.length === 0) {
     throw new Error("No proposal pages found to export.");
   }
+  const sitePlan = options.root.closest("[data-issued-proposal-document]")
+    ?.querySelector<HTMLElement>(":scope > [data-issued-site-plan]");
+  if (sitePlan && !sections.includes(sitePlan)) sections.push(sitePlan);
 
   const [{ jsPDF }, { createContext, domToForeignObjectSvg, destroyContext }] =
     (await Promise.all([

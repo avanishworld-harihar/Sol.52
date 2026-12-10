@@ -13,7 +13,7 @@ type Props = {
 /** Wraps proposal document roots — adds print watermark when `enabled`. */
 export function ProposalWatermarkShell({ enabled = false, className, children }: Props) {
   return (
-    <div className={cn(enabled && "sol52-watermark-on", className)}>
+    <div data-issued-proposal-document="" className={cn(enabled && "sol52-watermark-on", className)}>
       {children}
       {enabled ? (
         <div className="sol52-pdf-watermark print:block" aria-hidden>

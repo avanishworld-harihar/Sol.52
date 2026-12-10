@@ -3223,6 +3223,9 @@ function ProposalPageContent() {
       {designProjectId && (
         <div className="rounded-xl border bg-background p-3 text-sm">
           <strong>{linkedDesign ? "Linked design · Rev " + linkedDesign.version_number : "Linked design unavailable"}</strong>
+          {linkedDesign?.engineering_snapshot && (
+            <p>{linkedDesign.panel_count} × {linkedDesign.panel_spec.wattage} Wp · {linkedDesign.dc_capacity_kw} kWp DC · {linkedDesign.engineering_snapshot.inverter.ratedAcKw} kW AC</p>
+          )}
           <p>Saved changes refresh this draft. Review the quote before issuing a new copy.</p>
           <Link className="underline" href={"/projects/" + encodeURIComponent(designProjectId) + "/design-studio"}>Edit in Design Studio</Link>
         </div>
@@ -4109,7 +4112,10 @@ function ProposalPageContent() {
         <div>
           <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">
             {t("proposal_panelsLabel")}
-            <span className="ml-2 font-normal normal-case text-slate-400">(Auto: {autoPanelCount} panels @ 540W)</span>
+            <span className="ml-2 font-normal normal-case text-slate-400">
+              {linkedDesign ? `(Saved: ${linkedDesign.panel_count} panels @ ${linkedDesign.panel_spec.wattage} W)` :
+                `(Auto: ${autoPanelCount} panels @ ${residentialConfig?.solar.watt ?? 540} W)`}
+            </span>
           </p>
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1 rounded-lg border border-brand-300 bg-white px-3 py-1.5">
