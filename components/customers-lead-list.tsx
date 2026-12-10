@@ -75,7 +75,7 @@ function LeadAvatar({
       </div>
       {stale ? (
         <span
-          className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 animate-pulse rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#0c1017]"
+          className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-white dark:ring-[#0c1017]"
           title="No activity in 14+ days"
           aria-label="Stale lead"
         />
@@ -99,12 +99,12 @@ function LeadLocationMeta({ city, discom }: { city: string; discom: string }) {
   );
 }
 
-function LeadBillMetric({ bill, label }: { bill: number; label: string }) {
+function LeadBillMetric({ bill, label }: { bill: number | null; label: string }) {
   return (
     <div className="text-right lg:text-left">
       <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{label}</p>
       <p className="mt-0.5 text-lg font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-slate-50">
-        ₹{bill.toLocaleString("en-IN")}
+        {bill === null ? "—" : "₹" + bill.toLocaleString("en-IN")}
       </p>
     </div>
   );
@@ -488,7 +488,7 @@ export function CustomersLeadList({
             {customers.map((customer) => {
               const statusKey = normalizeLeadStatus(customer.status);
               const commercialCta = resolveCustomerCommercialCta(customer);
-              const bill = Number(customer.monthly_bill || 0);
+              const bill = customer.monthly_bill_known === false ? null : Number(customer.monthly_bill || 0);
               // Phase 2: prefer server-side next followup; fall back to localStorage
               const nextFollowupAt = customer.next_followup_at ?? null;
               const nextFollowupTitle = customer.next_followup_title ?? null;
@@ -618,7 +618,7 @@ export function CustomersLeadList({
                   <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50/90 p-2.5 dark:bg-white/[0.05]">
                     <div className="min-w-0">
                       <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400">{t("customers_monthlyBillShort")}</p>
-                      <p className="truncate text-sm font-black tabular-nums text-slate-900 dark:text-slate-50">₹{bill.toLocaleString("en-IN")}</p>
+                      <p className="truncate text-sm font-black tabular-nums text-slate-900 dark:text-slate-50">{bill === null ? "—" : "₹" + bill.toLocaleString("en-IN")}</p>
                     </div>
                     <div className="min-w-0 border-l border-slate-200/80 pl-2.5 dark:border-white/10">
                       <p className="text-[9px] font-extrabold uppercase tracking-wider text-slate-400">Last activity</p>
@@ -722,7 +722,7 @@ export function CustomersLeadList({
               {customers.map((customer) => {
                 const statusKey = normalizeLeadStatus(customer.status);
                 const commercialCta = resolveCustomerCommercialCta(customer);
-                const bill = Number(customer.monthly_bill || 0);
+                const bill = customer.monthly_bill_known === false ? null : Number(customer.monthly_bill || 0);
                 const nextFollowupAt = customer.next_followup_at ?? null;
                 const nextFollowupTitle = customer.next_followup_title ?? null;
                 const lastActivityAt = customer.last_activity_at ?? customer.last_touched_at ?? null;

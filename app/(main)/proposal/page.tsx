@@ -59,6 +59,7 @@ import {
 } from "@/lib/proposal-builder-session";
 import { isBillBackedFromBuilderState } from "@/lib/proposal-bill-audit-eligibility";
 import { swrDiscomsWithOfflineCache, swrTariffWithOfflineCache } from "@/lib/proposal-swr-fetchers";
+import { phonesMatch } from "@/lib/crm-household";
 import { CUSTOMERS_SWR_KEY, fetchCustomersLoose } from "@/lib/customers-client";
 import { DASHBOARD_STATS_SWR_KEY } from "@/lib/dashboard-stats-client";
 import { ProposalQuickPreview } from "@/components/proposal/proposal-quick-preview";
@@ -1656,63 +1657,29 @@ function ProposalPageContent() {
     const proposalPhone = pickProposalLeadPhone(manual.leadPhone, manual.billPhone);
 
     if (selectedLeadId) {
-      /** Split only when friendly lead name differs — bill (father) name is consumer_name, not a new lead. */
-      if (leadName) {
-        try {
-          const leadRes = await fetch(`/api/customers/${encodeURIComponent(selectedLeadId)}`);
-          const leadJson = (await leadRes.json()) as {
-            ok?: boolean;
-            data?: { name?: string; consumer_name?: string | null };
-          };
-          const linkedName = leadJson.data?.name ?? "";
-          const linkedConsumer = leadJson.data?.consumer_name ?? "";
-          const { personNamesLikelyDifferent, personNamesLikelySame } = await import(
-            "@/lib/crm-household"
-          );
-          const sameLead = linkedName && !personNamesLikelyDifferent(linkedName, leadName);
-          const billIsLinkedConsumer =
-            billName &&
-            linkedConsumer &&
-            personNamesLikelySame(linkedConsumer, billName);
-          if (linkedName && !sameLead && !billIsLinkedConsumer) {
-            const createLeadResp = await fetch("/api/customers", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                name: leadName,
-                consumer_name: billName || undefined,
-                city: manual.city.trim() || "Unknown",
-                state: manual.state.trim() || undefined,
-                discom: manual.discom.trim() || installerDiscom || "Unknown",
-                monthly_bill: Math.max(0, Math.round(effectiveResult.currentMonthlyBill || 0)),
-                phone: proposalPhone || undefined,
-                status: "new",
-                area: manual.area.trim() || undefined,
-                connection_type: manual.connectionType.trim() || undefined,
-                force_new: true,
-                is_whatsapp_contact: false,
-              }),
-            });
-            if (createLeadResp.ok) {
-              const j = (await createLeadResp.json()) as { data?: { id?: string } };
-              const leadId = j.data?.id ?? "";
-              if (leadId) {
-                setSelectedLeadId(leadId);
-                setLastAutoLeadId(leadId);
-                return { leadId, created: true };
-              }
-            }
-          }
-        } catch {
-          /* fall through to sync existing */
-        }
-      }
       await syncSelectedLeadFromBills();
       return { leadId: selectedLeadId, created: false };
     }
 
+    if (urlLeadId) return { leadId: urlLeadId, created: false };
     if (!leadName && !billName) {
       return { leadId: null, created: false };
+    }
+    // Check the current CRM scope before creating a person from an unlinked quote.
+    const response = await fetch(CUSTOMERS_SWR_KEY, { cache: "no-store" });
+    const directory = await response.json() as { ok?: boolean; data?: CustomerLead[] };
+    if (!response.ok || !directory.ok || !Array.isArray(directory.data)) {
+      throw new Error("Could not check existing customers. Please retry before creating a profile.");
+    }
+    const nameKey = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+    const sameName = directory.data.filter(customer => nameKey(customer.name) === nameKey(leadName || billName));
+    const matches = sameName.filter(customer => phonesMatch(customer.phone, proposalPhone));
+    if (matches.length === 1) {
+      setSelectedLeadId(matches[0].id);
+      return { leadId: matches[0].id, created: false };
+    }
+    if (sameName.length > 0 || directory.data.some(customer => phonesMatch(customer.phone, proposalPhone))) {
+      throw new Error("A customer has this name or phone. Select the correct profile in the customer picker. For a different person, create their profile in Customers first.");
     }
     const createLeadResp = await fetch("/api/customers", {
       method: "POST",
@@ -1728,19 +1695,18 @@ function ProposalPageContent() {
         status: "new",
         area: manual.area.trim() || undefined,
         connection_type: manual.connectionType.trim() || undefined,
-        force_new: true,
       })
     });
     if (!createLeadResp.ok) {
       const j = (await createLeadResp.json().catch(() => ({}))) as { error?: string };
       throw new Error(j.error || "Could not create lead in Customers");
     }
-    const j = (await createLeadResp.json()) as { data?: { id?: string } };
+    const j = (await createLeadResp.json()) as { data?: { id?: string }; deduped?: boolean };
     const leadId = j.data?.id ?? "";
     if (!leadId) throw new Error("Lead create response missing id");
     setSelectedLeadId(leadId);
     setLastAutoLeadId(leadId);
-    return { leadId, created: true };
+    return { leadId, created: !j.deduped };
   }
 
   function buildProposalExtrasPayload() {
@@ -3125,6 +3091,8 @@ function ProposalPageContent() {
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
+  const profileId = selectedLeadId || urlLeadId;
+  const customerProfileHref = profileId ? "/customers/" + encodeURIComponent(profileId) + "?section=proposals" : null;
   const osCustomerName = manual.leadContactName || manual.officialBillName;
 
   return (
@@ -3162,7 +3130,7 @@ function ProposalPageContent() {
             setResidentialInputMode("bill");
             setShowPresetPicker(false);
           }}
-          onDismiss={() => router.push("/proposals")}
+          onDismiss={() => router.push(customerProfileHref ?? "/proposals")}
         />
       )}
 
@@ -3191,7 +3159,7 @@ function ProposalPageContent() {
             setShowPresetPicker(true);
             setOsPresetId(null);
           }}
-          onDismiss={() => router.push("/proposals")}
+          onDismiss={() => router.push(customerProfileHref ?? "/proposals")}
         />
       ) : null}
 
@@ -3208,7 +3176,7 @@ function ProposalPageContent() {
             setShowPresetPicker(true);
             setOsPresetId(null);
           }}
-          onDismiss={() => router.push("/proposals")}
+          onDismiss={() => router.push(customerProfileHref ?? "/proposals")}
         />
       ) : null}
 
@@ -3292,6 +3260,11 @@ function ProposalPageContent() {
       )}
 
       <WorkspacePage tone="workflow" stagger={false}>
+        {customerProfileHref && (
+          <Link href={customerProfileHref} className="inline-flex min-h-11 items-center text-sm font-semibold text-teal-700 hover:underline dark:text-teal-300">
+            ← Back to customer profile
+          </Link>
+        )}
         {/* Proposal OS — branded header */}
         <ProposalOSHeader
           presetId={osPresetId}
@@ -4237,7 +4210,7 @@ function ProposalPageContent() {
                 <button
                   type="button"
                   className="font-bold underline underline-offset-2"
-                  onClick={() => router.push(`/customers?lead=${encodeURIComponent(lastAutoLeadId)}`)}
+                  onClick={() => router.push(`/customers/${encodeURIComponent(lastAutoLeadId)}?section=proposals`)}
                 >
                   Open in Customers
                 </button>
@@ -4273,7 +4246,7 @@ function ProposalPageContent() {
               <button
                 type="button"
                 className="font-bold underline underline-offset-2"
-                onClick={() => router.push(`/customers?lead=${encodeURIComponent(lastAutoLeadId)}`)}
+                onClick={() => router.push(`/customers/${encodeURIComponent(lastAutoLeadId)}?section=proposals`)}
               >
                 Open in Customers
               </button>

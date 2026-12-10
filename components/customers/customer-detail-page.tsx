@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import useSWR, { mutate as globalMutate } from "swr";
+import useSWR from "swr";
 import {
   AlarmClock,
   ArrowLeft,
@@ -27,7 +27,7 @@ import {
   FolderKanban,
   MapPinned,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FloatingLabelInput } from "@/components/ui/floating-label-input";
 import { useToast } from "@/components/ui/toast-center";
@@ -57,7 +57,7 @@ import { cn } from "@/lib/utils";
 import { buildProposalEditHref } from "@/lib/proposal-edit-url";
 import { quickQuoteLabelsFromT } from "@/lib/proposal-hub-i18n";
 import { useLanguage } from "@/lib/language-context";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { buildLeadWhatsAppUrl } from "@/lib/whatsapp-lead";
 import { getInstallerBrandName } from "@/lib/installer-brand";
 import {
@@ -201,8 +201,27 @@ function SectionCard({
 
 /* ---------- main component ---------- */
 
+const PROFILE_SECTIONS = [
+  ["overview", "Overview"], ["proposals", "Proposals"], ["design", "Site & design"],
+  ["documents", "Documents"], ["callbacks", "Callbacks"], ["activity", "Activity"],
+] as const;
+type Section = typeof PROFILE_SECTIONS[number][0];
+
 export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const router = useRouter();
+  const params = useSearchParams();
+  const section = PROFILE_SECTIONS.find(([key]) => key === params.get("section"))?.[0] ?? "overview";
+  const [visitedDocuments, setVisitedDocuments] = useState(false);
+  function selectSection(next: Section) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", next);
+    window.history.replaceState(null, "", url);
+    if (next === "documents" || section === "documents") setVisitedDocuments(true);
+    if (next === "activity") setTimelineOpen(true);
+  }
+  const history = useSWR(section === "proposals" ? "/api/customers/" + leadId + "/proposals" : null,
+    fetchJson<Array<{ id: string; generated_at: string; preset_id: string | null }>>
+  );
   const toast = useToast();
   const { locale, t } = useLanguage();
   const installerName = getInstallerBrandName();
@@ -240,7 +259,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const [timelineOpen, setTimelineOpen] = useState(false);
 
   const statusKey = normalizeLeadStatus(lead?.status ?? "new");
-  const currentStepIdx = PIPELINE_STEPS.findIndex((s) => s.key === statusKey);
+
 
   /* ------ Log call state ------ */
   const [showLogCall, setShowLogCall] = useState(false);
@@ -253,11 +272,12 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const [savingCall, setSavingCall] = useState(false);
 
   /* ------ Follow-up / callback state ------ */
-  const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [pendingStage, setPendingStage] = useState<LeadStatusKey | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [designStudioOpening, setDesignStudioOpening] = useState(false);
 
   function openLogCall() {
+    selectSection("activity");
     setShowLogCall(true);
     window.requestAnimationFrame(() => {
       document.getElementById("customer-call-history")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -332,6 +352,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const [statusChanging, setStatusChanging] = useState(false);
   async function handleStageChange(next: LeadStatusKey) {
     if (next === statusKey || statusChanging) return;
+    setPendingStage(next);
     setStatusChanging(true);
     try {
       const r = await fetch(`/api/customers/${leadId}`, {
@@ -345,12 +366,13 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
       if (saved !== next) {
         throw new Error(`Server kept status as ${saved}`);
       }
-      await mutateLead({ ...(j.data as CustomerLead), status: saved }, { revalidate: saved === "won" });
-      await globalMutate(`/api/customers/${leadId}/timeline`);
+      await mutateLead({ ...leadData!, ...j.data, status: saved }, { revalidate: saved === "won" });
+      void mutateTimeline();
       toast.success("Stage updated");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not update stage");
     } finally {
+      setPendingStage(null);
       setStatusChanging(false);
     }
   }
@@ -572,14 +594,16 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
 
           {/* Pipeline stepper */}
           <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/10">
-            <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pipeline stage</p>
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400" aria-live="polite">Pipeline stage{pendingStage ? " · Saving…" : ""}</p>
             <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-1">
               {PIPELINE_STEPS.map((step, idx) => {
-                const active = idx === currentStepIdx;
+                const active = step.key === (pendingStage ?? statusKey);
                 return (
                   <button
                     key={step.key}
                     type="button"
+                    aria-label={step.label}
+                    aria-pressed={active}
                     disabled={statusChanging}
                     onClick={() => step.key === "won" && !active ? setOrderOpen(true) : void handleStageChange(step.key)}
                     className={cn(
@@ -607,33 +631,37 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
       </SectionCard>
 
       <nav aria-label="Customer profile sections" className="flex flex-wrap items-center gap-2">
-        {[
-          ["customer-site-design", "Site & design"],
-          ["customer-documents", "Documents"],
-          ["customer-callbacks", "Callbacks"],
-          ["customer-activity", "Activity"],
-        ].map(([id, label]) => (
-          <a key={id} href={"#" + id} className="inline-flex min-h-11 items-center rounded-lg border bg-background px-3 text-sm font-semibold hover:border-teal-500"
-            onClick={() => {
-              if (id === "customer-activity") setTimelineOpen(true);
-              if (id === "customer-documents") {
-                const documents = document.getElementById(id);
-                if (documents instanceof HTMLDetailsElement) documents.open = true;
-              }
-            }}>{label}</a>
+        {PROFILE_SECTIONS.map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => selectSection(key)}
+            className={cn("min-h-11 rounded-lg border px-3 text-sm font-semibold", section === key ? "border-teal-700 bg-teal-700 text-white" : "bg-background hover:border-teal-500")}>
+            {label}
+          </button>
         ))}
       </nav>
 
-      {pendingReminders[0] && (
-        <a href="#customer-callbacks" className="block rounded-xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/25">
+      {section === "overview" && pendingReminders[0] && (
+        <button type="button" onClick={() => selectSection("callbacks")} className="block rounded-xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/25">
           <p className="text-sm font-semibold text-teal-800 dark:text-teal-300">Next callback</p>
           <p className="mt-1 font-semibold">{pendingReminders[0].title}</p>
           <p className="text-sm text-muted-foreground">{formatCrmDateTime(pendingReminders[0].due_at)}</p>
-        </a>
+        </button>
       )}
 
-      <LeadFieldAssignmentCard leadId={leadId} />
+      {section === "overview" && <LeadFieldAssignmentCard leadId={leadId} />}
 
+      {section === "proposals" && <>
+      <SectionCard title="Recent proposals" icon={FileText}>
+        {history.error ? <Button variant="outline" onClick={() => void history.mutate()}>Retry loading proposals</Button>
+          : !history.data ? <p role="status">Loading proposals…</p>
+          : history.data.length === 0 ? <p>No proposals linked yet.</p>
+          : <ul className="divide-y">{history.data.map(proposal => (
+            <li key={proposal.id}><Link className="flex min-h-11 flex-wrap items-center justify-between gap-2 py-2 text-sm hover:underline"
+              href={buildProposalEditHref({ leadId, proposalId: proposal.id })}>
+              <span>{proposal.preset_id || "Proposal"} · {formatCrmDateTime(proposal.generated_at)}</span>
+              <span className="font-semibold text-teal-700">Edit proposal →</span>
+            </Link></li>
+          ))}</ul>}
+      </SectionCard>
       <QuickQuoteLauncher
         leadId={leadId}
         customerName={lead.name?.trim() || undefined}
@@ -646,13 +674,16 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         }}
       />
 
-      <details className="scroll-mt-24 rounded-2xl border bg-background p-4" id="customer-documents" onToggle={event => setDocumentsOpen(event.currentTarget.open)}>
-        <summary className="cursor-pointer text-sm font-bold">Customer &amp; project documents</summary>
-        <div className="mt-4">{documentsOpen && <CustomerDocumentsHub key={leadId} customerId={leadId} />}</div>
-      </details>
+      </>}
+
+      {(section === "documents" || visitedDocuments) && <div hidden={section !== "documents"}>
+        <SectionCard title="Customer & project documents" icon={Paperclip}>
+          <CustomerDocumentsHub key={leadId} customerId={leadId} />
+        </SectionCard>
+      </div>}
 
       {/* Design Studio — same engine as Project Hub; soft project until Won */}
-      <SectionCard
+      {section === "design" && <SectionCard
         id="customer-site-design"
         title="Site & Design"
         icon={MapPinned}
@@ -690,10 +721,9 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
             maxLength={80} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} />
           <Button type="submit" size="sm" variant="outline" disabled={!workspaceName.trim() || designStudioOpening}>Add design</Button>
         </form>
-      </SectionCard>
+      </SectionCard>}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(20rem,0.65fr)] lg:items-start">
-        <div className="min-w-0 space-y-4">
+      {section === "activity" && <div className="min-w-0 space-y-4">
       {/* ── 2. Activity Timeline ── */}
       <SectionCard
         id="customer-activity"
@@ -945,9 +975,9 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         )}
       </SectionCard>
 
-        </div>
+        </div>}
 
-        <div className="min-w-0 space-y-4 xl:sticky xl:top-24">
+      {section === "callbacks" && <>
 
       {/* ── 4. Smart callbacks ── */}
       <SectionCard
@@ -1021,10 +1051,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         )}
       </SectionCard>
 
-      {/* ── 5. Documents Hub ── */}
-
-        </div>
-      </div>
+      </>}
 
       {orderOpen && <div className="fixed inset-0 z-[10060] grid items-end bg-slate-950/50 sm:place-items-center sm:p-4">
         <section role="dialog" aria-modal="true" aria-labelledby="customer-order-title" className="max-h-[85dvh] w-full overflow-auto rounded-t-xl border bg-background p-5 sm:max-w-lg sm:rounded-xl">

@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mapCustomerRow, sortCustomersByRecency } from "@/lib/customers-map";
-import { syncMissingHouseholdLeadsFromProposals } from "@/lib/crm-sync-proposal-leads";
-import { syncLeadsFromActiveProjects } from "@/lib/crm-sync-leads-from-projects";
-import { unmergeBillHolderFromProjectLeads } from "@/lib/crm-unmerge-bill-holder";
-import { purgeSyntheticCrmLeads } from "@/lib/crm-purge-synthetic-leads";
 import {
   listCustomers,
   listCustomersPage,
@@ -108,27 +104,6 @@ const customerSchema = z.object({
   assigned_to_user_id: z.string().uuid().optional().nullable(),
 });
 
-let lastCustomerRepairAt = 0;
-const CUSTOMER_REPAIR_INTERVAL_MS = 5 * 60 * 1000;
-
-function scheduleCustomerRepairs() {
-  const now = Date.now();
-  if (now - lastCustomerRepairAt < CUSTOMER_REPAIR_INTERVAL_MS) return;
-  lastCustomerRepairAt = now;
-  void Promise.allSettled([
-    purgeSyntheticCrmLeads(),
-    unmergeBillHolderFromProjectLeads(),
-    syncMissingHouseholdLeadsFromProposals(),
-  ]).then((repairs) => {
-    repairs.forEach((result, index) => {
-      if (result.status === "rejected") {
-        const labels = ["purge synthetic", "unmerge bill holder", "household sync"];
-        console.warn(`[customers GET] ${labels[index]}:`, result.reason);
-      }
-    });
-  });
-}
-
 export async function GET(req: NextRequest) {
   try {
     const scope = await resolveOrgScope(req);
@@ -200,24 +175,6 @@ export async function GET(req: NextRequest) {
           total: followup === "all" ? sourceTotal : null,
         },
       });
-    }
-
-    /**
-     * Critical household split must finish before the list returns so Rajesh
-     * (proposal person) appears and Bharti's stolen bill/CA are cleared.
-     * Heavier project backfills stay in the background.
-     */
-    // Repair/backfill work is throttled and best-effort. A read should never
-    // wait on three write-heavy maintenance jobs before returning the list.
-    if (scope.mode === "legacy" || scope.session?.orgRole === "company_admin") {
-      scheduleCustomerRepairs();
-      void (async () => {
-        try {
-          await syncLeadsFromActiveProjects();
-        } catch (err) {
-          console.warn("[customers GET] project→lead sync:", err);
-        }
-      })();
     }
 
     const raw = await listCustomers({
