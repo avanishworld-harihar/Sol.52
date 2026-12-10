@@ -179,10 +179,10 @@ export async function POST(req: NextRequest) {
       const client = createSupabaseAdmin();
       if (!client) return NextResponse.json({ ok: false, error: "Design storage unavailable." }, { status: 503 });
       const [projectResult, layoutResult] = await Promise.all([
-        client.from("projects").select("lead_id").eq("id", designProjectId).maybeSingle(),
+        client.from("projects").select("lead_id, design_customer_id").eq("id", designProjectId).maybeSingle(),
         client.from("project_panel_layouts").select("*").eq("project_id", designProjectId).eq("is_current", true).maybeSingle(),
       ]);
-      if (projectResult.data?.lead_id !== payload.leadId) {
+      if ((projectResult.data?.lead_id ?? projectResult.data?.design_customer_id) !== payload.leadId) {
         return NextResponse.json({ ok: false, error: "Design is not linked to this customer." }, { status: 403 });
       }
       savedDesign = layoutResult.data as ProjectPanelLayout | undefined;

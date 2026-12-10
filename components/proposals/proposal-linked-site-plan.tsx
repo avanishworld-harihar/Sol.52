@@ -1,3 +1,4 @@
+import { siteFeatureLights } from "@/lib/design-studio-site-feature";
 import type { ProjectPanelLayout } from "@/lib/panel-layout";
 import type { ProjectSiteLayout } from "@/lib/site-layout";
 
@@ -8,7 +9,8 @@ export function ProposalLinkedSitePlan({ site, layout }: {
   const areas = site.roof_geojson.type === "Polygon"
     ? [site.roof_geojson.coordinates]
     : site.roof_geojson.coordinates;
-  const points = areas.flat(2);
+  const features = layout.map_labels ?? [];
+  const points = [...areas.flat(2), ...features.flatMap((feature) => feature.kind === "line" || feature.kind === "area" ? feature.vertices : [[feature.lng, feature.lat]])];
   if (points.length === 0) return null;
   const eastScale = Math.cos((site.center_lat ?? points[0]![1]) * Math.PI / 180);
   const xValues = points.map(([lng]) => lng * eastScale);
@@ -31,7 +33,19 @@ export function ProposalLinkedSitePlan({ site, layout }: {
       <svg role="img" aria-label="Solar areas and panel layout, north up" viewBox="0 0 740 510" className="mt-4 w-full rounded-lg bg-slate-50">
         {areas.map((rings, index) => <path key={index} d={path(rings)} fill="#ccfbf1" fillRule="evenodd" stroke="#0f766e" />)}
         {layout.panels_geojson.map((panel) => <path key={panel.id} d={path(panel.footprint_geojson.coordinates)} fill="#0f2942" stroke="#f8fafc" />)}
-        {(layout.map_labels ?? []).map((label) => {
+        {features.map((feature) => {
+          if (feature.kind !== "line" && feature.kind !== "area") return null;
+          const points = feature.vertices.map((vertex) => project(vertex).join(",")).join(" ");
+          return feature.kind === "area"
+            ? <polygon key={feature.id} points={points} fill="#14b8a622" stroke="#0f766e" />
+            : <g key={feature.id}><polyline points={points} fill="none" stroke="#d97706" strokeWidth="2" />
+                {siteFeatureLights(feature).map((point, index) => {
+                  const [cx, cy] = project(point);
+                  return <circle key={index} cx={cx} cy={cy} r="2.5" fill="#f59e0b" />;
+                })}
+              </g>;
+        })}
+        {features.map((label) => {
           const [x, y] = project([label.lng, label.lat]);
           if (x < 0 || x > 740 || y < 0 || y > 510) return null;
           return <g key={label.id}><circle cx={x} cy={y} r="3" fill="#0f766e" /><text x={x + 5} y={y - 4} fontSize="11" fill="#0f172a">{label.text}</text></g>;

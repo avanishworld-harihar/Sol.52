@@ -53,14 +53,14 @@ export async function assertProjectDesignStudioAccess(
   projectId: string,
   req?: NextRequest | null
 ): Promise<void> {
-  if (!isBillingEnforced()) return;
-  if (await isPlatformAdminBypass(req)) return;
-  if (!(await isBillingAvailable())) return;
-  const orgId = await orgIdForProject(projectId);
-  if (!orgId) return;
+  return assertOrgDesignStudioAccess(await orgIdForProject(projectId), req);
+}
+
+export async function assertOrgDesignStudioAccess(orgId: string | null, req?: NextRequest | null): Promise<void> {
+  if (!orgId || !isBillingEnforced()) return;
+  if (await isPlatformAdminBypass(req) || !(await isBillingAvailable())) return;
   const sub = await getActiveOrgSubscription(orgId);
-  if (!sub) return;
-  assertDesignStudioEntitlement(sub);
+  if (sub) assertDesignStudioEntitlement(sub);
 }
 
 export async function assertProjectSldAccess(

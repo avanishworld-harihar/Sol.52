@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { siteFeatureSchema } from "@/lib/design-studio-site-feature";
 import { roofPolygonSchema, saveSiteLayoutSchema } from "@/lib/site-layout";
 import { siteEngineeringInputsSchema, type EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
 
 export const siteLoadSchema = z.object({
   id: z.string().max(120),
   label: z.string().trim().min(1).max(80),
+  sourceFeatureId: z.string().max(120).optional(),
   quantity: z.number().int().min(1).max(10_000),
   watts: z.number().nonnegative().max(1_000_000),
   dayHours: z.number().min(0).max(24),
@@ -54,12 +56,7 @@ export const savePanelLayoutSchema = z
     inverter_catalog_id: z.string().max(120).nullable().optional(),
     site_engineering: siteEngineeringInputsSchema.optional(),
     site_loads: z.array(siteLoadSchema).max(100).optional(),
-    map_labels: z.array(z.object({
-      id: z.string().max(120),
-      lng: z.number().min(-180).max(180),
-      lat: z.number().min(-90).max(90),
-      text: z.string().max(160),
-    })).max(500).optional(),
+    map_labels: z.array(siteFeatureSchema).max(500).optional(),
     design_id: z.string().uuid().optional().nullable(),
     panel_spec: panelSpecSchema,
     orientation: panelOrientationSchema,

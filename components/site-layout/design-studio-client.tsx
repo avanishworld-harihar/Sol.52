@@ -1,5 +1,7 @@
 "use client";
 
+import { DesignStudioSitePreview } from "@/components/site-layout/design-studio-site-preview";
+import { siteFeatureLights, siteFeatureSchema, type SiteCoordinate } from "@/lib/design-studio-site-feature";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -160,6 +162,7 @@ type ProjectSummary = {
   official_name: string | null;
   lead_name: string | null;
   lead_id?: string | null;
+  design_customer_id?: string | null;
   dashboard_visible?: boolean;
   site_lat: number | null;
   site_lng: number | null;
@@ -449,6 +452,10 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   const [center, setCenter] = useState<[number, number]>(DEFAULT_CENTER);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [autoSave, setAutoSave] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const saveInFlight = useRef(false);
+  const attemptedEdit = useRef("");
   const [mapReady, setMapReady] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -545,6 +552,11 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   const [showShadowOverlays, setShowShadowOverlays] = useState(true);
   const [siteLoads, setSiteLoads] = useState<SiteLoad[]>([]);
   const [mapLabels, setMapLabels] = useState<DesignStudioMapLabel[]>([]);
+  const [featureShape, setFeatureShape] = useState<"point" | "line" | "area">("point");
+  const [featureMeasurement, setFeatureMeasurement] = useState("");
+  const [featureSpacing, setFeatureSpacing] = useState("");
+  const [featureVertices, setFeatureVertices] = useState<SiteCoordinate[]>([]);
+  const featureShapeRef = useRef(featureShape);
   const [placingLabel, setPlacingLabel] = useState(false);
   const [labelDraftText, setLabelDraftText] = useState("");
   const placingLabelRef = useRef(false);
@@ -646,8 +658,12 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           ? layout.obstructions_geojson
           : [];
 
-        const draft = await readSiteLayoutDraft(projectId);
-        if (!layout && draft?.roof) {
+        const localDraft = await readSiteLayoutDraft(projectId);
+        const savedPanel = panelJson.ok ? panelJson.data ?? null : null;
+        const draft = localDraft && ((!layout && !savedPanel) ||
+          (localDraft.base_panel_layout_id === (savedPanel?.id ?? null) &&
+           localDraft.base_site_layout_id === (layout?.id ?? null))) ? localDraft : null;
+        if (draft?.roof) {
           roof = draft.roof;
           obstructions = draft.obstructions;
           setRoofType(
@@ -680,9 +696,8 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         setPlantRoofHeightFt(nextPlantH);
         setPlantRoofHeightText(String(nextPlantH));
 
-        const savedPanel = panelJson.ok ? panelJson.data ?? null : null;
         setCurrentPanelLayout(savedPanel);
-        if (savedPanel) {
+        if (savedPanel && !draft?.panels) {
           setPanelSpec(savedPanel.panel_spec);
           setPanelOrientation(
             savedPanel.orientation === "east_west"
@@ -708,7 +723,9 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           const placedKw =
             (savedPanel.panels_geojson.length * savedPanel.panel_spec.wattage) / 1000;
           if (placedKw > 0) setTargetKw(Number(placedKw.toFixed(2)));
-        } else if (draft?.panels?.length) {
+        } else if (draft?.panels) {
+          if (draft.site_loads) setSiteLoads(draft.site_loads);
+          if (draft.inverter_catalog_id !== undefined) setInverterId(draft.inverter_catalog_id);
           if (draft.panel_spec) setPanelSpec(draft.panel_spec);
           if (
             draft.panel_orientation === "landscape" ||
@@ -1173,9 +1190,13 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             return;
           }
           if (placingLabelRef.current) {
+            if (featureShapeRef.current !== "point") {
+              setFeatureVertices((points) => points.length < 200 ? [...points, [latLng.lng(), latLng.lat()]] : points);
+              return;
+            }
             const text = (labelDraftTextRef.current || "Label").trim().slice(0, 40);
-            const id = `lbl-${Date.now().toString(36)}`;
-            setMapLabels((prev) => [
+            const id = crypto.randomUUID();
+            setMapLabels((prev) => prev.length >= 500 ? prev : [
               ...prev,
               { id, lng: latLng.lng(), lat: latLng.lat(), text: text || "Label" },
             ]);
@@ -1915,11 +1936,31 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       });
       return marker;
     });
+    const overlays: Array<google.maps.Polygon | google.maps.Polyline | google.maps.Marker> = [];
+    const toPath = (vertices: SiteCoordinate[]) => vertices.map(([lng, lat]) => ({ lat, lng }));
+    for (const feature of mapLabels) {
+      if (feature.kind === "area") {
+        overlays.push(new google.maps.Polygon({ map: mapRef.current, paths: toPath(feature.vertices),
+          fillColor: "#14b8a6", fillOpacity: 0.15, strokeColor: "#0f766e", strokeWeight: 2, clickable: false }));
+      } else if (feature.kind === "line") {
+        overlays.push(new google.maps.Polyline({ map: mapRef.current, path: toPath(feature.vertices),
+          strokeColor: "#f59e0b", strokeWeight: 3, clickable: false }));
+        for (const position of toPath(siteFeatureLights(feature))) {
+          overlays.push(new google.maps.Marker({ map: mapRef.current, position, clickable: false,
+            icon: { path: google.maps.SymbolPath.CIRCLE, fillColor: "#fbbf24", fillOpacity: 1, strokeColor: "#92400e", strokeWeight: 1, scale: 3 } }));
+        }
+      }
+    }
+    if (placingLabel && featureVertices.length) {
+      overlays.push(new google.maps.Polyline({ map: mapRef.current, path: toPath(featureVertices),
+        strokeWeight: 3, strokeColor: "#14b8a6", clickable: false }));
+    }
     return () => {
+      overlays.forEach((overlay) => overlay.setMap(null));
       labelMarkersRef.current.forEach((m) => m.setMap(null));
       labelMarkersRef.current = [];
     };
-  }, [mapLabels, mapReady]);
+  }, [featureVertices, mapLabels, mapReady, placingLabel]);
 
   // Persist plant roof height even when layout isn't marked dirty yet.
   useEffect(() => {
@@ -1948,7 +1989,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             safety_profile_id: safetyProfileId,
             panel_walkway_ft: panelWalkwayFt,
             obstruction_clearance_ft: obstructionClearanceFt,
-            map_labels: mapLabels,
+            map_labels: mapLabelsRef.current,
           });
           return;
         }
@@ -2005,11 +2046,19 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         panel_walkway_ft: panelWalkwayFt,
         obstruction_clearance_ft: obstructionClearanceFt,
         map_labels: mapLabels,
+        site_loads: siteLoads,
+        inverter_catalog_id: inverterId,
+        base_panel_layout_id: currentPanelLayout?.id ?? null,
+        base_site_layout_id: currentLayout?.id ?? null,
       });
     }, 600);
     return () => window.clearTimeout(timer);
   }, [
     center,
+    currentPanelLayout?.id,
+    currentLayout?.id,
+    inverterId,
+    siteLoads,
     panelDirty,
     panelMetrics.coveragePct,
     panelMetrics.remainingAreaSqft,
@@ -4143,7 +4192,18 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     setPanelDirty(true);
   }, []);
 
-  const saveLayout = useCallback(async () => {
+  const editKey = useMemo(() => JSON.stringify({
+    roof: state.roof, obstacles: state.obstructions, panels: placedPanels, panelSpec, inverterId,
+    panelTiltDeg, panelOrientation, panelSetbackFt, panelWalkwayFt, obstructionClearanceFt,
+    mapLabels, siteLoads, mountingType, plantRoofHeightFt, roofType, center,
+  }), [state.roof, state.obstructions, placedPanels, panelSpec, inverterId, panelTiltDeg, panelOrientation,
+    panelSetbackFt, panelWalkwayFt, obstructionClearanceFt, mapLabels, siteLoads, mountingType,
+    plantRoofHeightFt, roofType, center]);
+  const latestEditKey = useRef(editKey);
+  useEffect(() => { latestEditKey.current = editKey; }, [editKey]);
+
+  const saveLayout = useCallback(async (automatic = false) => {
+    if (saveInFlight.current) return;
     if (mobileViewOnlyRef.current) {
       toast.error("View only on phone", "Edit and save this design on a tablet or computer.");
       return;
@@ -4152,10 +4212,12 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       toast.error("Draw roof first", "Complete the roof polygon before saving.");
       return;
     }
+    saveInFlight.current = true;
+    setSaveError("");
     setSaving(true);
     try {
-      let mapSnapshotPath: string | null = currentLayout?.map_snapshot_path ?? null;
-      try {
+      let mapSnapshotPath: string | null = null;
+      if (!automatic) try {
         const panelPoints = placedPanels
           .map((panel) => {
             const c = footprintCentroid(panel.footprint_geojson);
@@ -4228,9 +4290,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           throw new Error(panelJson.error || "Panel layout could not be saved.");
         }
         setCurrentLayout(panelJson.site);
-        dispatch({ type: "MARK_SAVED" });
         setCurrentPanelLayout(panelJson.data);
-        setPanelDirty(false);
 
         // Phase 5 — push panel layout into Hub project_designs (BOM source of truth).
         try {
@@ -4297,23 +4357,30 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         } catch {
           // The saved design is already committed. Survey metadata can be updated separately.
         }
-        toast.success(
+        if (!automatic) toast.success(
           "Design saved",
           `Roof V${panelJson.site.version_number} · Panels V${panelJson.data.version_number} · ${panelCount} modules`
         );
       }
 
-      await clearSiteLayoutDraft(projectId);
+      if (editKey === latestEditKey.current) {
+        dispatch({ type: "MARK_SAVED" });
+        setPanelDirty(false);
+        await clearSiteLayoutDraft(projectId);
+      }
     } catch (error) {
-      toast.error("Save failed", error instanceof Error ? error.message : "Could not save layout.");
+      const message = error instanceof Error ? error.message : "Could not save layout.";
+      setSaveError(message);
+      if (!automatic) toast.error("Save failed", message);
     } finally {
+      saveInFlight.current = false;
       setSaving(false);
     }
   }, [
     center,
     currentLayout?.id,
-    currentLayout?.map_snapshot_path,
     currentPanelLayout?.id,
+    editKey,
     inverterId,
     mapLabels,
     siteLoads,
@@ -4338,6 +4405,27 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     yieldEstimate?.annualKwh,
   ]);
 
+  useEffect(() => {
+    if (!autoSave || loading || mobileViewOnly || saving || drawingRoof || placingLabel ||
+        !currentPanelLayout?.id || !state.roof || (!state.dirty && !panelDirty) ||
+        editKey === attemptedEdit.current) return;
+    const timer = window.setTimeout(() => {
+      if (!navigator.onLine) {
+        setSaveError("Offline. Changes stay on this device until saved.");
+        return;
+      }
+      attemptedEdit.current = editKey;
+      void saveLayout(true);
+    }, 1800);
+    const retry = () => { if (navigator.onLine) void saveLayout(true); };
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [autoSave, loading, mobileViewOnly, saving, drawingRoof, placingLabel, currentPanelLayout?.id,
+    state.roof, state.dirty, panelDirty, editKey, saveLayout]);
+
   if (loading) {
     return (
       <div className="flex h-full min-h-0 items-center justify-center text-sm text-slate-500">
@@ -4346,12 +4434,26 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     );
   }
 
+  const customerId = project?.lead_id ?? project?.design_customer_id;
   return (
     <main className="flex h-full min-h-0 flex-col overflow-hidden bg-slate-100 dark:bg-slate-950">
-      {project?.lead_id && currentPanelLayout?.engineering_snapshot && currentPanelLayout.engineering_snapshot.status !== "invalid" && (
+      {customerId && currentPanelLayout?.engineering_snapshot && currentPanelLayout.engineering_snapshot.status !== "invalid" && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-background px-4 py-2 text-xs">
           <span>Saved design · Rev {currentPanelLayout.version_number}</span>
-          <Link className="font-semibold underline" href={"/proposal?leadId=" + encodeURIComponent(project.lead_id) + "&designProjectId=" + encodeURIComponent(projectId)}>Open linked proposal</Link>
+          <Link className="font-semibold underline" href={"/proposal?leadId=" + encodeURIComponent(customerId) + "&designProjectId=" + encodeURIComponent(projectId)}>Open linked proposal</Link>
+        </div>
+      )}
+      {!mobileViewOnly && currentPanelLayout && (
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b bg-background px-4 py-1.5 text-xs">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={autoSave} onChange={(event) => {
+              attemptedEdit.current = ""; setAutoSave(event.target.checked);
+            }} />
+            Sync edits automatically
+          </label>
+          <span role="status" className={saveError ? "text-red-700 dark:text-red-300" : "text-slate-500"}>
+            {saving ? "Saving…" : saveError || (state.dirty || panelDirty ? "Changes on this device" : "Saved · Rev " + currentPanelLayout.version_number)}
+          </span>
         </div>
       )}
       <header className="z-40 shrink-0 border-b border-slate-200 bg-white/95 px-3 py-1.5 backdrop-blur dark:border-white/10 dark:bg-slate-950/95 sm:px-4">
@@ -4383,13 +4485,13 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             <Button variant="outline" size="sm" asChild>
               <Link
                 href={
-                  project?.lead_id && project.dashboard_visible === false
-                    ? `/customers/${encodeURIComponent(project.lead_id)}`
+                  customerId && project?.dashboard_visible === false
+                    ? `/customers/${encodeURIComponent(customerId)}`
                     : `/projects/${encodeURIComponent(projectId)}?tab=design`
                 }
               >
                 <ArrowLeft className="mr-1 h-4 w-4" />
-                {project?.lead_id && project.dashboard_visible === false
+                {customerId && project?.dashboard_visible === false
                   ? "Customer"
                   : "Project"}
               </Link>
@@ -4844,10 +4946,39 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             <DesignStudioLabelsInspector
               labels={mapLabels}
               placing={placingLabel}
+              shape={featureShape}
+              onShapeChange={(shape) => { featureShapeRef.current = shape; setFeatureShape(shape); setFeatureMeasurement(""); }}
+              measurement={featureMeasurement}
+              onMeasurementChange={setFeatureMeasurement}
+              spacing={featureSpacing}
+              onSpacingChange={setFeatureSpacing}
+              vertexCount={featureVertices.length}
+              onFinish={() => {
+                const [lng, lat] = featureVertices[0] ?? [];
+                const feature = siteFeatureSchema.safeParse({
+                  id: crypto.randomUUID(), kind: featureShape, vertices: featureVertices,
+                  lng, lat, text: labelDraftText.trim() || (featureShape === "area" ? "Site area" : "Site line"),
+                  lightSpacingM: featureSpacing.trim() ? Number(featureSpacing) : undefined,
+                  measuredMetres: featureShape === "line" && featureMeasurement.trim() ? Number(featureMeasurement) : undefined,
+                  measuredSquareFeet: featureShape === "area" && featureMeasurement.trim() ? Number(featureMeasurement) : undefined,
+                });
+                if (!feature.success || mapLabels.length >= 500) {
+                  toast.error("Feature could not be added", "Check points, storage limit and light spacing of 0.5 to 100 m.");
+                  return;
+                }
+                setMapLabels((previous) => [...previous, feature.data]);
+                setPanelDirty(true);
+                setPlacingLabel(false);
+                placingLabelRef.current = false;
+                setFeatureVertices([]);
+                setFeatureMeasurement("");
+                mapRef.current?.setOptions({ draggableCursor: null });
+              }}
               draftText={labelDraftText}
               onDraftTextChange={setLabelDraftText}
               onTogglePlacing={() => {
                 const next = !placingLabel;
+                setFeatureVertices([]);
                 setPlacingLabel(next);
                 placingLabelRef.current = next;
                 if (next) {
@@ -4860,6 +4991,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               }}
               onRemove={(id) => {
                 setMapLabels((prev) => prev.filter((l) => l.id !== id));
+                setSiteLoads((loads) => loads.filter((load) => load.sourceFeatureId !== id));
                 setPanelDirty(true);
               }}
               mobileViewOnly={mobileViewOnly}
@@ -5614,12 +5746,24 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                   <input aria-label="Load name" maxLength={80} className="col-span-2 rounded border bg-background p-1" value={load.label}
                     onChange={(event) => { const label = event.target.value; setSiteLoads((items) => items.map((item) => item.id === load.id ? { ...item, label } : item)); setPanelDirty(true); }} />
                   {([["quantity", "Quantity", 1, 10000], ["watts", "Watts each", 0, 1000000], ["dayHours", "Day hours", 0, 24], ["nightHours", "Night hours", 0, 24]] as const).map(([field, label, min, max]) => (
-                    <label key={field}>{label}<input type="number" min={min} max={max} step={field === "quantity" ? 1 : "any"} className="w-full rounded border bg-background p-1"
+                    <label key={field}>{label}<input type="number" min={min} max={max} readOnly={field === "quantity" && !!load.sourceFeatureId} step={field === "quantity" ? 1 : "any"} className="w-full rounded border bg-background p-1"
                       value={load[field]} onChange={(event) => { const value = Math.max(min, Math.min(max, Number(event.target.value))); setSiteLoads((items) => items.map((item) => item.id === load.id ? { ...item, [field]: field === "quantity" ? Math.round(value) : value } : item)); setPanelDirty(true); }} /></label>
                   ))}
                   <button type="button" className="text-left underline" onClick={() => { setSiteLoads((items) => items.filter((item) => item.id !== load.id)); setPanelDirty(true); }}>Remove</button>
                 </div>
               ))}
+              {mapLabels.flatMap((feature) => {
+                const quantity = siteFeatureLights(feature).length;
+                if (!quantity || siteLoads.some((load) => load.sourceFeatureId === feature.id)) return [];
+                return [<Button key={feature.id} type="button" size="sm" variant="outline" className="mt-2 mr-1"
+                  disabled={siteLoads.length >= 100} onClick={() => {
+                    setSiteLoads((items) => items.some((item) => item.sourceFeatureId === feature.id) ? items : [
+                      ...items, { id: crypto.randomUUID(), sourceFeatureId: feature.id, label: (feature.text + " lights").slice(0, 80),
+                        quantity, watts: 0, dayHours: 0, nightHours: 0 },
+                    ]);
+                    setPanelDirty(true);
+                  }}>Use {quantity} lights · {feature.text}</Button>];
+              })}
               <Button type="button" size="sm" variant="outline" className="mt-2" disabled={siteLoads.length >= 100}
                 onClick={() => { setSiteLoads((items) => [...items, { id: crypto.randomUUID(), label: "New load", quantity: 1, watts: 0, dayHours: 0, nightHours: 0 }]); setPanelDirty(true); }}>Add load</Button>
             </details>
@@ -5692,6 +5836,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           </div>
           ) : null}
 
+          {inspectorMode === "shadow" && state.roof && <DesignStudioSitePreview roof={state.roof} panels={placedPanels} />}
           {inspectorMode === "shadow" ? (
           <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 dark:border-orange-900/40 dark:bg-orange-950/25">
             <div className="flex items-center justify-between gap-2">

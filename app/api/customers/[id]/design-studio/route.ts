@@ -1,6 +1,7 @@
+import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 import { authorizeLeadRequest } from "@/lib/auth/data-access";
-import { assertProjectDesignStudioAccess } from "@/lib/billing/design-studio-entitlements";
+import { assertProjectDesignStudioAccess, assertOrgDesignStudioAccess } from "@/lib/billing/design-studio-entitlements";
 import { isBillingEntitlementError } from "@/lib/billing/errors";
 import { mapCustomerRow } from "@/lib/customers-map";
 import { ensureDesignProjectForLead } from "@/lib/project-store";
@@ -10,6 +11,20 @@ import { resolveLeadsTable, supabase } from "@/lib/supabase";
 export const dynamic = "force-dynamic";
 
 type RouteCtx = { params: Promise<{ id: string }> };
+
+export async function GET(req: NextRequest, ctx: RouteCtx) {
+  const { id: leadId } = await ctx.params;
+  const denied = await authorizeLeadRequest(req, leadId);
+  if (denied) return denied;
+  const db = createSupabaseAdmin();
+  if (!db) return NextResponse.json({ ok: false, error: "Design storage unavailable." }, { status: 503 });
+  const { data, error } = await db.from("projects").select("id, design_workspace_name")
+    .eq("design_customer_id", leadId).is("archived_at", null).order("design_workspace_name");
+  if (error) return NextResponse.json({ ok: false, error: "Could not read site workspaces." }, { status: 503 });
+  return NextResponse.json({ ok: true, data }, { headers: { "Cache-Control": "no-store" } });
+}
+
+const workspaceRequest = z.object({ name: z.string().trim().min(1).max(80) });
 
 /**
  * Ensure a soft (pre-Won) project for this lead and return Design Studio path.
@@ -47,6 +62,36 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
     }
 
     const mapped = mapCustomerRow(leadRow as Record<string, unknown>);
+    const body = await req.text();
+    if (body.trim()) {
+      const input = workspaceRequest.safeParse(JSON.parse(body));
+      if (!input.success) return NextResponse.json({ ok: false, error: "Enter a site name up to 80 characters." }, { status: 400 });
+      const organizationId = leadRow.organization_id;
+      const admin = createSupabaseAdmin();
+      if (!organizationId || !admin) return NextResponse.json({ ok: false, error: "The customer must belong to an organization." }, { status: 409 });
+      await assertOrgDesignStudioAccess(String(organizationId), req);
+      const { data, error } = await admin.from("projects").insert({
+        organization_id: organizationId,
+        assigned_to_user_id: leadRow.assigned_to_user_id ?? null,
+        design_customer_id: leadId,
+        design_workspace_name: input.data.name,
+        official_name: input.data.name,
+        customer_name: mapped.consumer_name || mapped.name,
+        current_stage: "survey",
+        stage_status: "in_progress",
+        dashboard_visible: false,
+        record_type: "draft",
+        project_origin: "design_workspace",
+        status: "pending",
+        install_progress: 0,
+      }).select("id").single();
+      if (error || !data) {
+        return NextResponse.json({ ok: false, error: error?.code === "23505"
+          ? "A design workspace already uses this name." : "Could not create the site workspace." },
+        { status: error?.code === "23505" ? 409 : 503 });
+      }
+      return NextResponse.json({ ok: true, data: { projectId: data.id, path: "/projects/" + data.id + "/design-studio" } }, { status: 201 });
+    }
     const project = await ensureDesignProjectForLead(leadId, {
       name: mapped.name,
       consumer_name: mapped.consumer_name,

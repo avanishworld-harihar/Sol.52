@@ -1,3 +1,5 @@
+import type { SiteFeature } from "@/lib/design-studio-site-feature";
+import type { SiteLoad } from "@/lib/panel-layout";
 import { openDB } from "idb";
 import { assessDesignStudioDraftIntegrity } from "@/lib/design-studio-phase6-gates";
 import type { PanelOrientation, PanelSpec, PlacedPanel } from "@/lib/panel-layout";
@@ -25,7 +27,11 @@ export type SiteLayoutDraft = {
   safety_profile_id?: "residential" | "commercial" | "industrial" | "custom" | null;
   panel_walkway_ft?: number | null;
   obstruction_clearance_ft?: number | null;
-  map_labels?: Array<{ id: string; lng: number; lat: number; text: string }> | null;
+  map_labels?: SiteFeature[] | null;
+  site_loads?: SiteLoad[];
+  inverter_catalog_id?: string;
+  base_panel_layout_id?: string | null;
+  base_site_layout_id?: string | null;
 };
 
 const DB_NAME = "sol52-design-studio";

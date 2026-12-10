@@ -108,6 +108,17 @@ assert.deepEqual(sld.strings.map((row) => [row.mpptNo, row.modules]),
   engineering.mpptAssignments.flatMap((entry) => entry.stringSizes.map((size) => [entry.mppt, size])));
 assert.equal(sld.protectionSchedule.length, 0, "site protection must await review");
 
+const { siteFeatureSchema, siteFeatureLights, measureSiteFeature } = require("../lib/design-studio-site-feature.ts");
+const boundary = siteFeatureSchema.parse({
+  kind: "line", id: "wall", text: "Boundary", lng: 77, lat: 23, lightSpacingM: 3,
+  vertices: [[77, 23], [77.00005, 23], [77.00005, 23.00005]],
+});
+const measured = measureSiteFeature(boundary).metres;
+assert.equal(siteFeatureLights(boundary).length, 1 + Math.floor(measured / 3));
+assert.ok(siteFeatureLights(boundary).at(-1)[1] > 23, "spacing continues around corners");
+assert.equal(siteFeatureSchema.safeParse({ ...boundary, lightSpacingM: 0 }).success, false);
+assert.equal(siteFeatureSchema.parse({ id: "legacy", text: "Meter", lng: 77, lat: 23 }).kind, undefined);
+
 const shortEdgeFirst = normalizeRoofPolygon({
   type: "Polygon",
   coordinates: [[[77, 23], [77, 23.0001], [77.001, 23.0001], [77.001, 23], [77, 23]]],

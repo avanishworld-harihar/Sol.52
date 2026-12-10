@@ -3,12 +3,9 @@
 import { Button } from "@/components/ui/button";
 import { Type } from "lucide-react";
 
-export type DesignStudioMapLabel = {
-  id: string;
-  lng: number;
-  lat: number;
-  text: string;
-};
+import { measureSiteFeature, siteFeatureLights, type SiteFeature } from "@/lib/design-studio-site-feature";
+
+export type DesignStudioMapLabel = SiteFeature;
 
 export function DesignStudioLabelsInspector({
   labels,
@@ -18,6 +15,7 @@ export function DesignStudioLabelsInspector({
   draftText,
   onDraftTextChange,
   mobileViewOnly,
+  shape, onShapeChange, vertexCount, onFinish, spacing, onSpacingChange, measurement, onMeasurementChange,
 }: {
   labels: DesignStudioMapLabel[];
   placing: boolean;
@@ -26,6 +24,14 @@ export function DesignStudioLabelsInspector({
   draftText: string;
   onDraftTextChange: (value: string) => void;
   mobileViewOnly?: boolean;
+  shape: "point" | "line" | "area";
+  onShapeChange: (shape: "point" | "line" | "area") => void;
+  vertexCount: number;
+  onFinish: () => void;
+  spacing: string;
+  measurement: string;
+  onMeasurementChange: (value: string) => void;
+  onSpacingChange: (value: string) => void;
 }) {
   if (mobileViewOnly) {
     return (
@@ -42,15 +48,34 @@ export function DesignStudioLabelsInspector({
         <p className="text-xs font-extrabold text-slate-900 dark:text-white">Site features</p>
       </div>
       <p className="text-[10px] leading-relaxed text-slate-500">
-        Choose a feature or type a custom label, then place it on the map.
+        Draw features separately from solar areas. Dimensions are estimated from the map.
       </p>
       <div className="flex flex-wrap gap-1">
         {["Home", "Room", "Workshop", "Gaushala", "Garden", "Parking", "Boundary", "Street",
           "Street light", "Gate", "Inverter", "Meter", "Earth pit", "Lightning arrester"].map((label) => (
           <Button key={label} type="button" size="sm" variant={draftText === label ? "default" : "outline"}
-            onClick={() => onDraftTextChange(label)}>{label}</Button>
+            disabled={placing}
+            onClick={() => {
+              onDraftTextChange(label);
+              onShapeChange(["Boundary", "Street"].includes(label) ? "line" : ["Home", "Room", "Workshop", "Gaushala", "Garden", "Parking"].includes(label) ? "area" : "point");
+            }}>{label}</Button>
         ))}
       </div>
+      <div className="flex gap-1">
+        {(["point", "line", "area"] as const).map((kind) => <Button key={kind} type="button" size="sm"
+          disabled={placing} variant={shape === kind ? "default" : "outline"} onClick={() => onShapeChange(kind)}
+          className="capitalize">{kind}</Button>)}
+      </div>
+      {shape !== "point" && <label className="block text-xs">
+        Site measurement ({shape === "line" ? "metres" : "sq ft"})
+        <input className="mt-1 w-full rounded border bg-background p-2" type="number" step="any" min="0"
+          placeholder="Optional" value={measurement} onChange={(event) => onMeasurementChange(event.target.value)} />
+      </label>}
+      {shape === "line" && <label className="block text-xs">
+        Light spacing in metres
+        <input className="mt-1 w-full rounded border bg-background p-2" type="number" step="0.5" min="0.5" max="100"
+          placeholder="Optional" value={spacing} onChange={(event) => onSpacingChange(event.target.value)} />
+      </label>}
       <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-300">
         Label text
         <input
@@ -68,8 +93,11 @@ export function DesignStudioLabelsInspector({
         className="w-full"
         onClick={onTogglePlacing}
       >
-        {placing ? "Click map to place… (tap again to cancel)" : "Place label on map"}
+        {placing ? "Cancel drawing" : shape === "point" ? "Place point" : "Start drawing"}
       </Button>
+      {placing && <p className="text-xs text-slate-500">{shape === "point" ? "Click the map to place this point." : "Click the map at each corner, then finish."}</p>}
+      {placing && shape !== "point" && <Button type="button" size="sm" className="w-full" onClick={onFinish}
+        disabled={vertexCount < (shape === "area" ? 3 : 2)}>Finish · {vertexCount} points</Button>}
       <div className="space-y-1">
         <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
           Placed ({labels.length})
@@ -77,13 +105,16 @@ export function DesignStudioLabelsInspector({
         {labels.length === 0 ? (
           <p className="text-[11px] text-slate-500">No labels yet.</p>
         ) : (
-          labels.map((label) => (
+          labels.map((label) => {
+            const dimensions = measureSiteFeature(label);
+            const lights = siteFeatureLights(label).length;
+            return (
             <div
               key={label.id}
               className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 px-2.5 py-2 dark:border-white/10"
             >
               <span className="min-w-0 truncate text-[11px] font-semibold text-slate-800 dark:text-slate-100">
-                {label.text}
+                {label.text}{label.kind === "line" && label.measuredMetres ? " · " + label.measuredMetres + " m measured" : label.kind === "area" && label.measuredSquareFeet ? " · " + label.measuredSquareFeet + " sq ft measured" : dimensions.metres !== undefined ? " · " + dimensions.metres.toFixed(1) + " m" : dimensions.squareFeet !== undefined ? " · " + dimensions.squareFeet.toFixed(0) + " sq ft" : ""}{lights ? " · " + lights + " lights" : ""}
               </span>
               <button
                 type="button"
@@ -93,7 +124,7 @@ export function DesignStudioLabelsInspector({
                 Remove
               </button>
             </div>
-          ))
+          ); })
         )}
       </div>
     </div>

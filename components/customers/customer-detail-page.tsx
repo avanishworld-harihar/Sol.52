@@ -264,12 +264,22 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
     });
   }
 
-  async function openDesignStudio() {
+  const [workspaceName, setWorkspaceName] = useState("");
+  const designWorkspaceUrl = "/api/customers/" + encodeURIComponent(leadId) + "/design-studio";
+  const { data: workspaces = [] } = useSWR<Array<{ id: string; design_workspace_name: string }>>(
+    designWorkspaceUrl, async (url: string) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Could not load design workspaces.");
+      return (await response.json()).data;
+    }
+  );
+  async function openDesignStudio(name?: string) {
     if (designStudioOpening) return;
     setDesignStudioOpening(true);
     try {
       const r = await fetch(`/api/customers/${encodeURIComponent(leadId)}/design-studio`, {
         method: "POST",
+        ...(name ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name }) } : {}),
       });
       const j = (await r.json()) as {
         ok?: boolean;
@@ -592,6 +602,24 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
           Map the site, place panels and check equipment. Save the layout, then open its linked proposal from Design Studio.
         </p>
+        {workspaces.length > 0 && <ul className="mt-3 space-y-2 text-xs">
+          {workspaces.map((workspace) => (
+            <li key={workspace.id}>
+              <button type="button" className="font-semibold underline" onClick={() => router.push("/projects/" + workspace.id + "/design-studio")}>
+                {workspace.design_workspace_name}
+              </button>
+            </li>
+          ))}
+        </ul>}
+        <form className="mt-3 flex gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (workspaceName.trim()) void openDesignStudio(workspaceName.trim());
+        }}>
+          <input className="min-w-0 flex-1 rounded border bg-background px-2 py-1 text-xs"
+            aria-label="New site or design alternative name" placeholder="Site or alternative name"
+            maxLength={80} value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} />
+          <Button type="submit" size="sm" variant="outline" disabled={!workspaceName.trim() || designStudioOpening}>Add design</Button>
+        </form>
       </SectionCard>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(20rem,0.65fr)] lg:items-start">

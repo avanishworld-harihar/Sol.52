@@ -1,3 +1,4 @@
+import { siteFeatureLights } from "@/lib/design-studio-site-feature";
 import { buildBuildablePolygons, footprintInsideBuildable } from "@/components/site-layout/core/panel-placement";
 import { calculateRoofMetrics } from "@/components/site-layout/core/geometry";
 import { calculateStudioEquipment } from "@/lib/design-studio-equipment";
@@ -87,6 +88,15 @@ export async function PUT(req: NextRequest, ctx: RouteCtx) {
       );
     }
 
+    const linkedLoads = new Set<string>();
+    for (const load of parsed.site_loads ?? []) {
+      if (!load.sourceFeatureId) continue;
+      const feature = parsed.map_labels?.find((item) => item.id === load.sourceFeatureId);
+      if (!feature || linkedLoads.has(feature.id) || siteFeatureLights(feature).length !== load.quantity) {
+        return NextResponse.json({ ok: false, error: "Each mapped lighting route must have one matching load quantity." }, { status: 422 });
+      }
+      linkedLoads.add(feature.id);
+    }
     if (parsed.site) {
       const metrics = calculateRoofMetrics(parsed.site.roof_geojson);
       parsed.site.roof_area_sqft = metrics.areaSqft;
