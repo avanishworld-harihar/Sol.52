@@ -49,6 +49,15 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     const client = db();
     if (!client) return NextResponse.json({ ok: false, error: "db_unavailable" }, { status: 503 });
 
+    if (parsed.assigned_to_id) {
+      const { data: team, error: teamError } = await client.from("projects")
+        .select("assigned_manager_id, assigned_tech_id").eq("id", id).single();
+      if (teamError) return NextResponse.json({ ok: false, error: "Could not verify project team." }, { status: 503 });
+      if (parsed.assigned_to_id !== team.assigned_manager_id && parsed.assigned_to_id !== team.assigned_tech_id) {
+        return NextResponse.json({ ok: false, error: "Choose a manager or technician assigned to this project." }, { status: 400 });
+      }
+    }
+
     const update: Record<string, unknown> = {
       updated_at: new Date().toISOString(),
     };

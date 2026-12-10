@@ -22,6 +22,7 @@ import { useState } from "react";
 
 export function ProjectHubHeader({
   project,
+  returnHref = "/projects",
   className,
   statusBusy,
   onAdvanceClick,
@@ -30,6 +31,7 @@ export function ProjectHubHeader({
   onNmSubstatusChange,
 }: {
   project: ProjectListItem;
+  returnHref?: string;
   className?: string;
   statusBusy?: boolean;
   onAdvanceClick?: () => void;
@@ -62,11 +64,11 @@ export function ProjectHubHeader({
         <div className="flex items-start gap-2 max-sm:gap-1.5 sm:gap-3">
           <div className="min-w-0 flex-1">
             <Link
-              href="/projects"
+              href={returnHref}
               className="inline-flex min-h-[28px] items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-teal-800 dark:text-slate-400 dark:hover:text-teal-300 sm:text-xs"
             >
               <ArrowLeft className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden />
-              <span className="max-sm:sr-only sm:not-sr-only">Projects</span>
+              <span>{returnHref.startsWith("/customers/") ? "Back to customer" : "Back to projects"}</span>
             </Link>
             <div className="mt-0.5 flex flex-wrap items-center gap-1 sm:mt-1 sm:gap-1.5">
               <h1 className="min-w-0 flex-1 truncate text-[15px] font-extrabold leading-tight text-slate-900 dark:text-slate-50 sm:text-xl lg:text-[1.65rem]">
@@ -139,12 +141,12 @@ export function ProjectHubHeader({
                     className="absolute right-0 z-50 mt-1 min-w-[11rem] rounded-xl border border-slate-200 bg-white py-1 shadow-lg dark:border-white/10 dark:bg-[#0c1017]"
                   >
                     <Link
-                      href="/projects"
+                      href={returnHref}
                       role="menuitem"
                       className="block px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5"
                       onClick={() => setMenuOpen(false)}
                     >
-                      Back to project list
+                      Back to previous view
                     </Link>
                     {project.lead_id ? (
                       <Link
@@ -153,7 +155,7 @@ export function ProjectHubHeader({
                         className="block px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-white/5"
                         onClick={() => setMenuOpen(false)}
                       >
-                        Open CRM customer
+                        Open customer profile
                       </Link>
                     ) : null}
                   </div>

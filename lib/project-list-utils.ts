@@ -71,6 +71,8 @@ export function projectSearchHaystack(p: ProjectListItem): string {
     p.lead_name,
     p.lead_phone,
     p.lead_city,
+    p.site_address,
+    p.accepted_order?.site,
     p.manager_name,
     p.tech_name,
     p.official_name,
@@ -113,9 +115,10 @@ export function sortProjects(
       case "health":
         return dir * (HEALTH_ORDER[a.health] - HEALTH_ORDER[b.health]);
       case "target_completion": {
-        const ta = a.target_completion ? Date.parse(a.target_completion) : 0;
-        const tb = b.target_completion ? Date.parse(b.target_completion) : 0;
-        return dir * (ta - tb);
+        if (!a.target_completion || !b.target_completion) {
+          return Number(!a.target_completion) - Number(!b.target_completion);
+        }
+        return dir * a.target_completion.localeCompare(b.target_completion);
       }
       case "updated_at":
       default: {

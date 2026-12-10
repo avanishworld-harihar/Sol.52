@@ -9,7 +9,6 @@ import { ProjectListPagination } from "@/components/projects/project-list-pagina
 import { ProjectListSkeleton } from "@/components/projects/project-list-skeleton";
 import { ProjectListTable } from "@/components/projects/project-list-table";
 import { ProjectOpsDashboard } from "@/components/projects/ops/project-ops-dashboard";
-import { ProjectOpsMobileStrip } from "@/components/projects/ops/project-ops-mobile-strip";
 import { OutstandingCollectionsSheet } from "@/components/money/outstanding-collections-sheet";
 import { FloatingLabelInput, FloatingLabelSelect } from "@/components/ui/floating-label-input";
 import { HelpHint } from "@/components/ui/help-hint";
@@ -169,6 +168,7 @@ function ProjectsBoard() {
     assigned_to_user_id: "",
   });
   const [projError, setProjError] = useState("");
+  const [performanceOpen, setPerformanceOpen] = useState(false);
   const [collectionsOpen, setCollectionsOpen] = useState(() => searchParams.get("collections") === "1");
 
   useEffect(() => {
@@ -189,10 +189,10 @@ function ProjectsBoard() {
 
   const listUrl = buildProjectListUrl({
     view,
-    stage: filters.stage !== "all" ? filters.stage : null,
+    stage: view === "active" && filters.stage !== "all" ? filters.stage : null,
     paged: true,
     search: filters.search,
-    health: filters.health,
+    health: view === "active" ? filters.health : "all",
     sort: filters.sort,
     sortDir: filters.sortDir,
     page: filters.page,
@@ -218,7 +218,7 @@ function ProjectsBoard() {
   );
 
   const { data: opsStats, isLoading: opsStatsLoading } = useSWR(
-    PROJECT_DASHBOARD_STATS_KEY,
+    performanceOpen ? PROJECT_DASHBOARD_STATS_KEY : null,
     fetchProjectDashboardStats,
     { revalidateOnFocus: false, dedupingInterval: 30_000 }
   );
@@ -229,6 +229,19 @@ function ProjectsBoard() {
     { revalidateOnFocus: false, dedupingInterval: 10_000 }
   );
 
+  const resumeProject = searchParams.get("resume");
+  useEffect(() => {
+    if (!resumeProject || isLoading || !data) return;
+    const row = Array.from(document.querySelectorAll<HTMLAnchorElement>("[data-project-row-link]"))
+      .find(link => link.dataset.projectRowLink === resumeProject && link.getClientRects().length > 0);
+    row?.scrollIntoView({ block: "nearest" });
+    const url = new URL(window.location.href);
+    url.searchParams.delete("resume");
+    window.history.replaceState(null, "", url);
+  }, [data, isLoading, resumeProject]);
+
+  const listQuery = searchParams.toString();
+  const listHref = listQuery ? "/projects?" + listQuery : "/projects";
   const listRows = data?.items ?? [];
 
   const updateFilters = useCallback(
@@ -462,22 +475,6 @@ function ProjectsBoard() {
         ) : null}
 
         <WorkspaceStaggerItem>
-          {opsStatsLoading && !opsStats ? null : (
-            <ProjectOpsMobileStrip
-              stats={opsStats}
-              className="mb-1.5"
-              onPendingCollectionClick={() => setCollectionsOpen(true)}
-            />
-          )}
-          <ProjectOpsDashboard
-            stats={opsStats}
-            projects={view === "active" ? listRows : undefined}
-            loading={opsStatsLoading}
-            onPendingCollectionClick={() => setCollectionsOpen(true)}
-          />
-        </WorkspaceStaggerItem>
-
-        <WorkspaceStaggerItem>
           <div
             role="tablist"
             aria-label="Projects view"
@@ -574,7 +571,7 @@ function ProjectsBoard() {
         {showEmpty && hasRawData ? (
           <ProjectListEmpty
             title="No projects match your filters"
-            description="Try clearing search or changing stage / health filters."
+            description={view === "active" ? "Try clearing search or changing stage and health filters." : "Try clearing your search."}
           />
         ) : null}
 
@@ -583,6 +580,7 @@ function ProjectsBoard() {
             <ProjectListTable
               projects={listRows}
               view={view}
+              returnHref={listHref}
               onPatch={handlePatch}
               onEdit={openProjectCardEdit}
               onDelete={appSession?.gates.orgRole === "company_admin" ? setDeleteProjectTarget : undefined}
@@ -593,6 +591,7 @@ function ProjectsBoard() {
                   key={project.id}
                   project={project}
                   view={view}
+                  returnHref={listHref}
                   onPatch={handlePatch}
                   onEdit={openProjectCardEdit}
                   onDelete={appSession?.gates.orgRole === "company_admin" ? setDeleteProjectTarget : undefined}
@@ -607,6 +606,15 @@ function ProjectsBoard() {
             />
           </>
         ) : null}
+        <WorkspaceStaggerItem>
+          <ProjectOpsDashboard
+            stats={opsStats}
+            projects={view === "active" ? listRows : undefined}
+            loading={performanceOpen && opsStatsLoading}
+            onOpenChange={setPerformanceOpen}
+            onPendingCollectionClick={() => setCollectionsOpen(true)}
+          />
+        </WorkspaceStaggerItem>
       </WorkspacePage>
 
       {projectModal === "edit" && editProject ? (

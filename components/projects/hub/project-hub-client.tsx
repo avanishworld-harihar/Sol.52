@@ -41,12 +41,12 @@ import {
   type ProjectStageStatus,
 } from "@/lib/project-stages";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { projectReturnHref } from "@/lib/project-navigation";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 
 export function ProjectHubClient({ projectId }: { projectId: string }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const toast = useToast();
   const { setActiveWorkspace, clearActiveWorkspace } = useShell();
@@ -71,10 +71,12 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
   const handleTabChange = useCallback(
     (tab: ProjectHubTabId) => {
       setActiveTab(tab);
-      const qs = tab === "overview" ? "" : `?tab=${tab}`;
-      router.replace(`/projects/${encodeURIComponent(projectId)}${qs}`, { scroll: false });
+      const url = new URL(window.location.href);
+      if (tab === "overview") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", tab);
+      window.history.replaceState(null, "", url);
     },
-    [projectId, router]
+    []
   );
 
   const { data: project, error, isLoading, mutate } = useSWR(
@@ -222,11 +224,18 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
     );
   }
 
+  const returnHref = projectReturnHref(searchParams.get("from"), project.lead_id ?? project.design_customer_id);
+  const workTab = project.record_type === "draft" || project.current_stage === "design" || project.current_stage === "approval"
+    ? "design" : project.current_stage === "survey" ? "survey" : "execution";
+  const workLabel = workTab === "survey" ? "Open survey" : workTab === "design" ? "Open design & SLD" : "Open execution";
+  const completed = project.current_stage === "completed";
+
   return (
     <WorkspacePage tone="projects">
       <WorkspaceStaggerItem>
         <ProjectHubHeader
           project={project}
+          returnHref={returnHref}
           statusBusy={statusBusy}
           onAdvanceClick={() => setAdvanceOpen(true)}
           onCompleteClick={() => { setTestingConfirmed(false); setExceptionReason(""); setCompleteOpen(true); }}
@@ -236,19 +245,35 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       </WorkspaceStaggerItem>
 
       <WorkspaceStaggerItem>
-        <ProjectHubTabBar active={activeTab} onChange={handleTabChange} />
+        <ProjectHubTabBar active={activeTab} onChange={handleTabChange} workTab={workTab} />
       </WorkspaceStaggerItem>
 
-      {activeTab === "overview" && project.next_action?.trim() && project.current_stage !== "completed" && (
+      {activeTab === "overview" && !project.archived_at && (!completed || (project.pending_inr ?? 0) > 0) && (
         <WorkspaceStaggerItem>
           <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/25" aria-label="Next project action">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-teal-800 dark:text-teal-300">Next action</p>
-              <p className="mt-1 break-words text-base font-semibold">{project.next_action}</p>
+              <p className="mt-1 break-words text-base font-semibold">{completed ? "Collect outstanding payment" : project.next_action?.trim() || workLabel}</p>
+              {!completed && <p className="mt-1 text-sm text-muted-foreground">
+                {project.manager_name || project.tech_name || "Owner unassigned"}
+                {project.target_completion && <> · Project target <time dateTime={project.target_completion}>{project.target_completion}</time></>}
+              </p>}
             </div>
-            <Button variant="outline" className="min-h-11" onClick={() => handleTabChange("tasks")}>Open tasks</Button>
+            <Button variant="outline" className="min-h-11" onClick={() => handleTabChange(completed ? "finance" : workTab)}>{completed ? "Open finance" : workLabel}</Button>
           </section>
         </WorkspaceStaggerItem>
+      )}
+
+      {activeTab === "overview" && completed && (
+        <section aria-label="Commissioning and handover" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background p-4">
+          <div>
+            <h2 className="text-sm font-semibold">Commissioning and handover</h2>
+            {project.actual_completion && <p className="mt-1 text-sm text-muted-foreground">
+              Completed <time dateTime={project.actual_completion}>{project.actual_completion}</time>
+            </p>}
+          </div>
+          <Button variant="outline" className="min-h-11" onClick={() => handleTabChange("documents")}>Open handover documents</Button>
+        </section>
       )}
 
       {(WORK_SECTIONS.some(section => section.id === activeTab) || activeTab === "timeline" || activeTab === "comments") && (
@@ -293,8 +318,8 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
 
       {completeOpen ? (
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-sm sm:items-center sm:p-4">
-          <div className="w-full max-w-md rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl dark:border-white/10 dark:bg-[#0c1017] sm:rounded-2xl">
-            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Review commissioning</h2>
+          <div role="dialog" aria-modal="true" aria-labelledby="commissioning-title" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl dark:border-white/10 dark:bg-[#0c1017] sm:rounded-2xl">
+            <h2 id="commissioning-title" className="text-lg font-extrabold text-slate-900 dark:text-white">Review commissioning</h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               Completion is saved in the project timeline. Pending tasks and payments remain visible for follow-up.
             </p>

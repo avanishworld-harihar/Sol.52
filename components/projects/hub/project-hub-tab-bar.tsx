@@ -54,13 +54,18 @@ export function resolveProjectHubTab(value: string | null | undefined): ProjectH
 export function ProjectHubTabBar({
   active,
   onChange,
+  workTab = "execution",
   className,
 }: {
   active: ProjectHubTabId;
   onChange: (tab: ProjectHubTabId) => void;
+  workTab?: ProjectHubTabId;
   className?: string;
 }) {
   const section = active === "comments" ? "timeline" : WORK_SECTIONS.some(item => item.id === active) ? "execution" : active;
+  function select(id: ProjectHubTabId) {
+    onChange(id === "execution" ? workTab : id);
+  }
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   return (
     <nav aria-label="Project sections"
@@ -72,7 +77,7 @@ export function ProjectHubTabBar({
       <label className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-background p-3 xl:hidden">
         <span className="text-sm font-semibold">Project section</span>
         <select aria-label="Project section" className="ss-select min-h-11 min-w-0 flex-1" value={section}
-          onChange={event => onChange(resolveProjectHubTab(event.target.value))}>
+          onChange={event => select(resolveProjectHubTab(event.target.value))}>
           {TAB_CONFIG.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
         </select>
       </label>
@@ -94,13 +99,13 @@ export function ProjectHubTabBar({
                   : event.key === "End" ? size - 1 : -1;
                 if (next < 0) return;
                 event.preventDefault();
-                onChange(TAB_CONFIG[next].id);
+                select(TAB_CONFIG[next].id);
                 buttons.current[next]?.focus();
               }}
               aria-selected={isActive}
               aria-controls={isActive ? "project-hub-panel-" + active : undefined}
               id={`project-hub-tab-${tab.id}`}
-              onClick={() => onChange(tab.id)}
+              onClick={() => select(tab.id)}
               className={cn(
                 "relative flex min-h-11 min-w-fit flex-1 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 dark:focus-visible:ring-slate-500 sm:min-w-[5rem] sm:px-3 sm:text-[12px]",
                 isActive

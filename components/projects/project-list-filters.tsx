@@ -66,7 +66,7 @@ export function ProjectListFiltersBar({
       onChange({ search: String(value ?? "").trim(), page: 1 });
     }}>
       <input key={filters.search} name="q" type="search" defaultValue={filters.search}
-        aria-label="Search projects" placeholder="Search projects"
+        aria-label="Search projects" placeholder="Search customer, site or project"
         onChange={event => { if (!event.target.value && filters.search) onChange({ search: "", page: 1 }); }}
         className="ss-input w-full rounded-xl py-2 pl-3 pr-12 text-sm" />
       <button type="submit" aria-label="Search projects" className="absolute inset-y-0 right-0 grid w-11 place-items-center">
@@ -77,11 +77,10 @@ export function ProjectListFiltersBar({
 
   const advancedActive = useMemo(
     () =>
-      filters.stage !== "all" ||
-      filters.health !== "all" ||
+      (activeView && (filters.stage !== "all" || filters.health !== "all")) ||
       filters.sort !== "updated_at" ||
       filters.sortDir !== "desc",
-    [filters.health, filters.sort, filters.sortDir, filters.stage]
+    [activeView, filters.health, filters.sort, filters.sortDir, filters.stage]
   );
 
   const countLabel =
@@ -103,6 +102,7 @@ export function ProjectListFiltersBar({
         <button
           key={item.label}
           type="button"
+          aria-pressed={item.active}
           onClick={() => onChange(item.patch)}
           className={cn(
             "min-h-[30px] shrink-0 rounded-full border px-3 text-[10px] font-bold transition sm:text-xs",
@@ -119,6 +119,7 @@ export function ProjectListFiltersBar({
 
   const advancedFilters = (
     <div className="grid w-full grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+      {activeView && <>
       <FilterSelect
         label="Stage"
         value={filters.stage}
@@ -151,6 +152,7 @@ export function ProjectListFiltersBar({
         ))}
       </FilterSelect>
 
+      </>}
       <FilterSelect
         label="Sort by"
         value={filters.sort}
@@ -187,8 +189,8 @@ export function ProjectListFiltersBar({
     >
       {/* Mobile: search + collapsible filters */}
       <div className="space-y-1 sm:hidden">
-        {activeView && quickViewRail}
         {searchField}
+        {activeView && quickViewRail}
 
         <button
           type="button"

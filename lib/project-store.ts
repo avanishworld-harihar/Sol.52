@@ -151,11 +151,15 @@ export async function ensureProjectForWonLead(
   const displayName = billName || contactName || "Unnamed Project";
   const now = new Date().toISOString();
 
-  const { data: existing } = await client
+  const { data: leadProjects, error: lookupError } = await client
     .from("projects")
     .select("*")
     .eq("lead_id", leadId)
-    .maybeSingle();
+    .order("created_at", { ascending: true })
+    .limit(2);
+  if (lookupError) return null;
+  const existing = leadProjects?.[0];
+  if ((leadProjects?.length ?? 0) > 1 || existing?.operational_site_key) return existing ?? null;
 
   if (existing) {
     const patch: Record<string, unknown> = { updated_at: now };
@@ -267,11 +271,15 @@ export async function ensureDesignProjectForLead(
   const displayName = billName || contactName || "Unnamed Project";
   const now = new Date().toISOString();
 
-  const { data: existing } = await client
+  const { data: leadProjects, error: lookupError } = await client
     .from("projects")
     .select("*")
     .eq("lead_id", leadId)
-    .maybeSingle();
+    .order("created_at", { ascending: true })
+    .limit(2);
+  if (lookupError) return null;
+  const existing = leadProjects?.[0];
+  if ((leadProjects?.length ?? 0) > 1 || existing?.operational_site_key) return existing ?? null;
 
   if (existing) {
     const patch: Record<string, unknown> = { updated_at: now };
@@ -636,10 +644,10 @@ function enrichProjectDetailRow(
   }
 ): ProjectDetailRow {
   const storedContract = project.contract_amount_inr;
-  const suggested = opts.proposalFallback.contract_amount_inr;
+  const suggested = project.accepted_order ? project.accepted_order.amount_inr : opts.proposalFallback.contract_amount_inr;
   const displayContract = storedContract != null ? storedContract : suggested;
   const capacityKw =
-    project.capacity_kw?.trim() ? project.capacity_kw : opts.proposalFallback.capacity_kw;
+    project.capacity_kw?.trim() || (project.accepted_order ? project.accepted_order.capacity : opts.proposalFallback.capacity_kw);
 
   return {
     ...project,

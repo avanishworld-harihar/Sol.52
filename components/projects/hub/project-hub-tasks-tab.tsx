@@ -65,11 +65,6 @@ function stageLabel(stage: string): string {
   return isProjectStageId(stage) ? STAGE_SHORT_LABELS[stage as ProjectStageId] : stage;
 }
 
-function assigneeLabel(task: ProjectTask): string {
-  if (!task.assigned_to_id) return "Unassigned";
-  return `ID ${task.assigned_to_id.slice(0, 8)}…`;
-}
-
 function TaskStatusBadge({ status }: { status: string }) {
   return (
     <span
@@ -85,16 +80,22 @@ function TaskStatusBadge({ status }: { status: string }) {
 
 function TaskRow({
   task,
+  owners,
   busy,
+  onSchedule,
   onComplete,
   onReopen,
 }: {
   task: ProjectTask;
+  owners: Array<{ id: string; name: string }>;
+  onSchedule: (task: ProjectTask, owner: string | null, date: string | null) => Promise<boolean>;
   busy: boolean;
   onComplete: (task: ProjectTask) => void;
   onReopen: (task: ProjectTask) => void;
 }) {
   const done = isCompletedTask(task);
+  const [editing, setEditing] = useState(false);
+  const owner = owners.find(member => member.id === task.assigned_to_id);
 
   return (
     <article
@@ -145,16 +146,37 @@ function TaskRow({
             </span>
             <span className="inline-flex items-center gap-1">
               <User className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
-              {assigneeLabel(task)}
+              {owner?.name || (task.assigned_to_id ? "Assigned team member" : "Unassigned")}
             </span>
             {done && task.completed_at ? (
               <span>Completed {formatTaskDate(task.completed_at)}</span>
             ) : null}
           </div>
+          {editing && (
+            <form className="flex flex-wrap items-end gap-2" onSubmit={async event => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              if (await onSchedule(task, String(form.get("owner") || "") || null, String(form.get("due") || "") || null)) setEditing(false);
+            }}>
+              <label className="grid gap-1 text-xs">Owner
+                <select name="owner" aria-label="Task owner" defaultValue={task.assigned_to_id ?? ""} className="ss-select min-h-11" disabled={busy}>
+                  <option value="">Unassigned</option>
+                  {task.assigned_to_id && !owner && <option value={task.assigned_to_id}>Current assignee</option>}
+                  {owners.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs">Due date
+                <input name="due" aria-label="Task due date" type="date" defaultValue={task.due_date ?? ""} className="ss-input min-h-11" disabled={busy} />
+              </label>
+              <Button type="submit" size="sm" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setEditing(false)}>Cancel</Button>
+            </form>
+          )}
         </div>
       </div>
 
       <div className="flex shrink-0 flex-wrap gap-2 sm:flex-col sm:items-stretch">
+        {!done && !editing && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setEditing(true)}>Assign or schedule</Button>}
         {done ? (
           <Button
             type="button"
@@ -211,6 +233,10 @@ export function ProjectHubTasksTab({
 }) {
   const toast = useToast();
   const tasksKey = enabled ? projectTasksKey(project.id) : null;
+  const owners = Array.from(new Map([
+    [project.assigned_manager_id, project.manager_name || "Project manager"],
+    [project.assigned_tech_id, project.tech_name || "Technician"],
+  ].flatMap(([id, name]) => id ? [[id, { id, name: name ?? "Team member" }] as const] : [])).values());
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [stageFilter, setStageFilter] = useState<"current" | "all">("current");
 
@@ -253,6 +279,24 @@ export function ProjectHubTasksTab({
     await revalidateProjectHubCaches(project.id);
     await mutateTasks();
   }, [mutateTasks, project.id]);
+
+  async function scheduleTask(task: ProjectTask, owner: string | null, date: string | null) {
+    setBusyTaskId(task.id);
+    try {
+      const updated = await patchProjectTask(project.id, task.id, {
+        ...(owner !== task.assigned_to_id ? { assigned_to_id: owner } : {}),
+        due_date: date,
+      });
+      if (!updated.ok) throw new Error(updated.error ?? "Could not schedule this task.");
+      await refreshAll();
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not schedule this task.");
+      return false;
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
 
   const handleComplete = useCallback(
     async (task: ProjectTask) => {
@@ -425,6 +469,8 @@ export function ProjectHubTasksTab({
                 busy={busyTaskId === task.id}
                 onComplete={handleComplete}
                 onReopen={handleReopen}
+                owners={owners}
+                onSchedule={scheduleTask}
               />
             ))
           )}
@@ -452,6 +498,8 @@ export function ProjectHubTasksTab({
                 busy={busyTaskId === task.id}
                 onComplete={handleComplete}
                 onReopen={handleReopen}
+                owners={owners}
+                onSchedule={scheduleTask}
               />
             ))
           )}

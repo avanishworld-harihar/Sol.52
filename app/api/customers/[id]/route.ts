@@ -57,13 +57,22 @@ export async function GET(req: NextRequest, ctx: RouteCtx) {
 
     const mapped = mapCustomerRow(data);
     if (isWonLeadStatus(mapped.status)) {
-      const { data: project, error: projectError } = await db.from("projects")
-        .select("id, archived_at").eq("lead_id", id).eq("record_type", "operational")
+      let query = db.from("projects")
+        .select("id, archived_at, official_name, site_address, current_stage, accepted_order").eq("lead_id", id).eq("record_type", "operational")
         .order("archived_at", { ascending: true, nullsFirst: true })
-        .order("created_at", { ascending: false }).limit(1).maybeSingle();
-      return NextResponse.json({ ok: true, data: {
-        ...mapped, linked_project: projectError ? null : project,
-      } });
+        .order("created_at", { ascending: false });
+      if (scope.mode === "session" && scope.session) {
+        query = query.eq("organization_id", scope.session.organizationId);
+        if (scope.session.orgRole !== "company_admin") query = query.eq("assigned_to_user_id", scope.session.userId);
+      }
+      const { data: projects, error: projectError } = await query;
+      if (projectError) return NextResponse.json({ ok: false, error: "Could not load customer projects." }, { status: 503 });
+      const linkedProjects = (projects ?? []).map(project => ({
+        id: project.id, archived_at: project.archived_at,
+        site: project.accepted_order?.site || project.site_address || project.official_name,
+        stage: project.current_stage,
+      }));
+      return NextResponse.json({ ok: true, data: { ...mapped, linked_projects: linkedProjects } });
     }
     return NextResponse.json({ ok: true, data: mapped });
   } catch (error) {

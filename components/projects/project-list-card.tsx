@@ -1,5 +1,7 @@
 "use client";
 
+import { projectHref } from "@/lib/project-navigation";
+
 import { CardActionDots } from "@/components/card-action-dots";
 import { ProjectHealthBadge } from "@/components/projects/project-health-badge";
 import { ProjectStageBadge } from "@/components/projects/project-stage-badge";
@@ -12,7 +14,6 @@ import { cn } from "@/lib/utils";
 import { getProjectIntelligence } from "@/lib/project-intelligence";
 import { Archive, ArchiveRestore, Eye, MessageCircle, Phone, Send } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
 export type ProjectListPatch = {
@@ -80,6 +81,7 @@ const actionBtnClass =
 export function ProjectListCard({
   project,
   view,
+  returnHref = "/projects",
   onPatch,
   onEdit,
   onDelete,
@@ -87,37 +89,23 @@ export function ProjectListCard({
 }: {
   project: ProjectListItem;
   view: "active" | "completed" | "drafts" | "archived";
+  returnHref?: string;
   onPatch?: (id: string, patch: ProjectListPatch) => void | Promise<void>;
   onEdit?: (project: ProjectListItem) => void;
   onDelete?: (project: ProjectListItem) => void;
   className?: string;
 }) {
   const { t } = useLanguage();
-  const router = useRouter();
   const name = projectDisplayName(project);
   const intelligence = getProjectIntelligence(project);
   const pending =
-    project.contract_amount_inr != null
-      ? Math.max(0, project.contract_amount_inr - (project.amount_received_inr ?? 0))
-      : null;
+    project.pending_inr;
 
   const locationLine =
-    project.lead_city || project.lead_phone
-      ? [project.lead_city, project.lead_phone].filter(Boolean).join(" · ")
-      : null;
+    project.accepted_order?.site || project.site_address || project.lead_city;
 
   return (
     <article
-      role="link"
-      tabIndex={0}
-      aria-label={`Open ${name} project`}
-      onClick={() => router.push(`/projects/${encodeURIComponent(project.id)}`)}
-      onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
-          e.preventDefault();
-          router.push(`/projects/${encodeURIComponent(project.id)}`);
-        }
-      }}
       className={cn(
         "rounded-lg border border-slate-200 bg-white shadow-sm transition hover:border-teal-200/80 hover:shadow-md dark:border-white/10 dark:bg-[#0c1017] dark:hover:border-teal-500/30",
         "p-3 sm:rounded-xl sm:p-4",
@@ -129,7 +117,9 @@ export function ProjectListCard({
           <div className="flex items-start justify-between gap-1">
             <div className="group min-w-0 flex-1">
               <h3 className="truncate text-[13px] font-extrabold leading-tight text-slate-900 transition group-hover:text-teal-700 dark:text-slate-50 dark:group-hover:text-teal-300 sm:text-base">
-                {name}
+                <Link data-project-row-link={project.id} href={projectHref(project.id, returnHref, view === "drafts" ? "design" : undefined)} className="inline-flex min-h-11 scroll-mt-24 items-center">
+                  {name}
+                </Link>
               </h3>
             </div>
             <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -202,12 +192,12 @@ export function ProjectListCard({
               Completed {new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${project.actual_completion}T00:00:00`))}
             </p>
           ) : null}
-          {project.next_action?.trim() ? (
-            <p className="mt-1 truncate text-xs font-semibold text-slate-600 dark:text-slate-300 sm:text-xs">
+          {view === "active" && project.next_action?.trim() ? (
+            <p className="mt-1 break-words text-xs font-semibold text-slate-600 dark:text-slate-300 sm:text-xs">
               Next: {project.next_action}
             </p>
           ) : null}
-          {intelligence.priority !== "normal" ? (
+          {view === "active" && intelligence.priority !== "normal" ? (
             <p className="mt-1 truncate text-[11px] font-bold text-amber-700 dark:text-amber-300 sm:text-[11px]" title={intelligence.reasons.join(" · ")}>
               {intelligence.headline}: {intelligence.reasons[0]}
             </p>
@@ -215,6 +205,9 @@ export function ProjectListCard({
         </div>
       </div>
 
+      {view === "active" && project.target_completion && (
+        <p className="mt-1 text-xs text-muted-foreground">Project target <time dateTime={project.target_completion}>{project.target_completion}</time></p>
+      )}
       {/* Mobile: compact inline rows */}
       <div className="mt-1 space-y-0.5 sm:hidden">
         <div className="flex min-w-0 flex-wrap items-center gap-x-1">

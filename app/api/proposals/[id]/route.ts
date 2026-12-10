@@ -1,3 +1,4 @@
+import { getTaskTemplatesForStage } from "@/lib/project-task-templates";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { mergeProposalPricingIntoPptInput } from "@/lib/proposal-pricing-merge";
@@ -24,6 +25,7 @@ const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 
 const patchBodySchema = z.object({
   proposal_status: proposalStatusSchema,
+  separate_site_address: z.string().trim().min(5).max(300).optional(),
   expected_pricing_snapshot_id: z.string().uuid().nullable().optional(),
   /** Optional actor identifier (future auth — user email / id). */
   actor: z.string().max(200).optional(),
@@ -205,13 +207,20 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
       if (body.expected_pricing_snapshot_id !== undefined && body.expected_pricing_snapshot_id !== (snapshot?.id ?? null)) {
         return NextResponse.json({ ok: false, error: "Proposal pricing changed. Reopen the order and review the new revision." }, { status: 409 });
       }
-      const { data, error } = await admin.rpc("accept_project_order", {
+      const orderArgs = {
         p_proposal: proposal.id, p_lead: proposal.lead_id, p_org: scope.organizationId,
         p_capacity: proposal.ppt_input?.systemKw ? String(proposal.ppt_input.systemKw) + " kW" : null,
         p_amount: snapshot?.snapshot_data.final_amount_inr ?? pricing?.final_amount_inr ?? null,
         p_design: proposal.ppt_input?.issuedDesignRevision ?? null,
-        p_site: proposal.location ?? null,
+        p_site: body.separate_site_address ?? proposal.location ?? null,
+      };
+      let { data, error } = await admin.rpc("accept_project_site_order", { ...orderArgs,
+        p_new_site: Boolean(body.separate_site_address), p_survey_tasks: getTaskTemplatesForStage("survey"),
       });
+      if (error?.code === "PGRST202" && !body.separate_site_address) {
+        ({ data, error } = await admin.rpc("accept_project_order", orderArgs));
+      }
+      if (error?.code === "PGRST202") return NextResponse.json({ ok: false, error: "Separate site orders require database migration 109." }, { status: 503 });
       if (error) return NextResponse.json({ ok: false, error: error.code === "P0001" ? error.message : "Could not confirm the project order." }, { status: error.code === "P0001" ? 409 : 503 });
       acceptedProjectId = data;
     }

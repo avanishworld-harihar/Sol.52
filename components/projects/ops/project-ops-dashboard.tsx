@@ -47,20 +47,26 @@ export function ProjectOpsDashboard({
   stats,
   projects,
   loading,
+  onOpenChange,
   className,
   onPendingCollectionClick,
 }: {
   stats: ProjectDashboardStats | null | undefined;
   projects: ProjectListItem[] | null | undefined;
   loading?: boolean;
+  onOpenChange?: (open: boolean) => void;
   className?: string;
   onPendingCollectionClick?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <details className={cn("rounded-xl border bg-background p-3", className)}
-      onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="cursor-pointer text-sm font-semibold">Operations dashboard</summary>
+      onToggle={event => {
+        const expanded = event.currentTarget.open;
+        setOpen(expanded);
+        onOpenChange?.(expanded);
+      }}>
+      <summary className="cursor-pointer text-sm font-semibold">Performance and collections</summary>
       {open && (
         <div className="mt-3">
           {loading && !stats ? <ProjectOpsDashboardSkeleton /> : (

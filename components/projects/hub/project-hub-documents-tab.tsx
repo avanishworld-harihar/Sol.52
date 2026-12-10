@@ -1,5 +1,7 @@
 "use client";
 
+import { downloadProjectHandover, handoverDocuments } from "@/lib/project-handover";
+
 import { useCallback, useMemo, useState } from "react";
 import useSWR from "swr";
 import { FolderOpen, Loader2, RefreshCw } from "lucide-react";
@@ -60,6 +62,7 @@ export function ProjectHubDocumentsTab({
 }) {
   const toast = useToast();
   const { session } = useAppSession();
+  const [packing, setPacking] = useState(false);
   const [movingDocument, setMovingDocument] = useState<string | null>(null);
   const docsKey = enabled ? projectDocumentsKey(project.id) : null;
   const [categoryFilter, setCategoryFilter] = useState<ProjectDocumentCategory | "all">("all");
@@ -189,19 +192,31 @@ export function ProjectHubDocumentsTab({
         </Button>
       </div>
 
-      <details className="rounded-xl border bg-background p-3">
-        <summary className="cursor-pointer text-sm font-semibold">Documents for this stage</summary>
+      {project.current_stage === "completed" && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" disabled={packing || !handoverDocuments(project.id, documents ?? []).length}
+            onClick={async () => {
+              setPacking(true);
+              try { await downloadProjectHandover(project, await refresh() ?? []); }
+              catch (error) { toast.error(error instanceof Error ? error.message : "Could not download handover pack."); }
+              finally { setPacking(false); }
+            }}>{packing ? "Preparing ZIP…" : "Download handover ZIP"}</Button>
+          <p className="text-sm text-muted-foreground">Includes verified project drawings, commissioning, handover and warranty files.</p>
+        </div>
+      )}
+      {STAGE_FILES[project.current_stage]?.length > 0 && <section aria-label="Documents for this stage" className="rounded-xl border bg-background p-3">
+        <h2 className="text-sm font-semibold">{project.current_stage === "completed" ? "Handover documents" : "Documents for this stage"}</h2>
         <ul className="mt-2 grid gap-2 sm:grid-cols-2">
           {(STAGE_FILES[project.current_stage] ?? []).map(category => (
             <li key={category}>
-              <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm" onClick={() => setCategoryFilter(category)}>
+              <button type="button" className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm" aria-pressed={categoryFilter === category} onClick={() => setCategoryFilter(category)}>
                 <span>{PROJECT_DOCUMENT_CATEGORY_LABELS[category]}</span>
-                <span className="text-xs text-muted-foreground">{documents?.some(doc => projectDocHubCategory(doc) === category && doc.verified_at) ? "Verified" : counts[category] ? "Uploaded" : "Pending"}</span>
+                <span className="text-xs text-muted-foreground">{documents?.some(doc => projectDocHubCategory(doc) === category && doc.verified_at) ? "Verified" : counts[category] ? "Uploaded" : !documents ? "Checking…" : "Pending"}</span>
               </button>
             </li>
           ))}
         </ul>
-      </details>
+      </section>}
       <HubCategoryChips
         chips={chips}
         activeId={categoryFilter}

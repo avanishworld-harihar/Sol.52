@@ -1,5 +1,7 @@
 "use client";
 
+import { projectHref } from "@/lib/project-navigation";
+
 import { CardActionDots } from "@/components/card-action-dots";
 import { ProjectHealthBadge } from "@/components/projects/project-health-badge";
 import { ProjectStageBadge } from "@/components/projects/project-stage-badge";
@@ -51,6 +53,7 @@ function ProjectRowAvatar({ name }: { name: string }) {
 export function ProjectListTable({
   projects,
   view,
+  returnHref = "/projects",
   onPatch,
   onEdit,
   onDelete,
@@ -58,6 +61,7 @@ export function ProjectListTable({
 }: {
   projects: ProjectListItem[];
   view?: "active" | "completed" | "drafts" | "archived";
+  returnHref?: string;
   onPatch?: (id: string, patch: ProjectListPatch) => void | Promise<void>;
   onEdit?: (project: ProjectListItem) => void;
   onDelete?: (project: ProjectListItem) => void;
@@ -75,10 +79,10 @@ export function ProjectListTable({
       )}
     >
       <div className="relative z-10 grid grid-cols-12 gap-4 border-b border-slate-200/90 bg-gradient-to-r from-slate-50 to-white px-5 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-500 shadow-sm dark:border-white/10 dark:from-[#141a22] dark:to-[#0c1017] dark:text-slate-400">
-        <div className="col-span-4 pl-[3.25rem]">Project</div>
+        <div className="col-span-3 pl-[3.25rem]">Customer / site</div>
         <div className="col-span-2">Stage</div>
-        <div className="col-span-2">Health</div>
-        <div className="col-span-1">Value</div>
+        <div className="col-span-2">{view === "completed" ? "Completed" : "Next action"}</div>
+        <div className="col-span-2">{view === "completed" ? "Balance" : "Target date"}</div>
         <div className="col-span-1">Team</div>
         <div className="col-span-2 text-right">Actions</div>
       </div>
@@ -96,15 +100,15 @@ export function ProjectListTable({
                 aria-hidden
               />
 
-              <div className="col-span-4 min-w-0">
-                <Link href={`/projects/${encodeURIComponent(p.id)}`} className="group flex items-center gap-3">
+              <div className="col-span-3 min-w-0">
+                <Link data-project-row-link={p.id} href={projectHref(p.id, returnHref, view === "drafts" ? "design" : undefined)} className="group flex scroll-mt-24 items-center gap-3">
                   <ProjectRowAvatar name={displayName} />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold tracking-tight text-slate-900 transition group-hover:text-teal-700 dark:text-slate-50 dark:group-hover:text-teal-300">
                       {displayName}
                     </p>
                     <p className="mt-0.5 truncate font-mono text-[10px] font-semibold text-slate-400 group-hover:text-slate-500">
-                      {p.project_code ?? "—"}
+                      {p.accepted_order?.site || p.site_address || p.lead_city || p.project_code || "—"}
                     </p>
                   </div>
                 </Link>
@@ -112,14 +116,15 @@ export function ProjectListTable({
 
               <div className="col-span-2">
                 <ProjectStageBadge stage={p.current_stage} compact />
+                {view === "active" && <div className="mt-1"><ProjectHealthBadge health={p.health} /></div>}
               </div>
 
-              <div className="col-span-2">
-                <ProjectHealthBadge health={p.health} />
+              <div className="col-span-2 min-w-0 break-words text-sm">
+                {view === "completed" ? p.actual_completion || "—" : view === "drafts" ? "Continue design" : p.next_action?.trim() || "—"}
               </div>
 
-              <div className="col-span-1 tabular-nums text-sm font-extrabold text-slate-900 dark:text-slate-100">
-                {formatInrCompact(p.contract_amount_inr)}
+              <div className="col-span-2 tabular-nums text-sm font-extrabold text-slate-900 dark:text-slate-100">
+                {view === "completed" ? formatInrCompact(p.pending_inr) : p.target_completion || "—"}
               </div>
 
               <div className="col-span-1 min-w-0">
@@ -134,7 +139,7 @@ export function ProjectListTable({
               </div>
 
               <div className="col-span-2 flex items-center justify-end gap-1.5">
-                {p.lead_id ? (
+                {view === "drafts" && p.lead_id && p.primary_proposal_id ? (
                   <Link
                     href={buildProposalEditHref({
                       leadId: p.lead_id,

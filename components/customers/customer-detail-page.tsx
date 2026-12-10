@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { projectHref } from "@/lib/project-navigation";
 import useSWR from "swr";
 import {
   AlarmClock,
@@ -209,6 +210,7 @@ type Section = typeof PROFILE_SECTIONS[number][0];
 
 export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const router = useRouter();
+  const customerHref = "/customers/" + encodeURIComponent(leadId);
   const params = useSearchParams();
   const section = PROFILE_SECTIONS.find(([key]) => key === params.get("section"))?.[0] ?? "overview";
   const [visitedDocuments, setVisitedDocuments] = useState(false);
@@ -229,7 +231,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const quickQuoteLabels = useMemo(() => quickQuoteLabelsFromT(t), [t]);
 
   /* ------ fetch lead ------ */
-  const { data: leadData, error: leadError, mutate: mutateLead } = useSWR<CustomerLead & { linked_project?: { id: string; archived_at: string | null } | null }>(
+  const { data: leadData, error: leadError, mutate: mutateLead } = useSWR<CustomerLead & { linked_projects?: Array<{ id: string; archived_at: string | null; site: string | null; stage: string }> }>(
     `/api/customers/${leadId}`,
     () => fetchJson<CustomerLead>(`/api/customers/${leadId}`)
   );
@@ -321,6 +323,8 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   }
 
   const [orderOpen, setOrderOpen] = useState(false);
+  const [separateSiteAddress, setSeparateSiteAddress] = useState("");
+  const [separateSite, setSeparateSite] = useState(false);
   const [selectedOrderId, setSelectedOrderId] = useState("");
   const orderOptions = useSWR(
     orderOpen ? `/api/customers/${leadId}?order_options=1` : null,
@@ -329,18 +333,19 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const selectedOrder = orderOptions.data?.find(order => order.id === selectedOrderId);
 
   async function acceptOrder() {
-    if (!selectedOrder || statusChanging) return;
+    if (!selectedOrder || statusChanging || (separateSite && separateSiteAddress.trim().length < 5)) return;
     setStatusChanging(true);
     try {
       const response = await fetch("/api/proposals/" + selectedOrder.id, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ proposal_status: "approved", expected_pricing_snapshot_id: selectedOrder.pricingSnapshotId }),
+        body: JSON.stringify({ proposal_status: "approved", expected_pricing_snapshot_id: selectedOrder.pricingSnapshotId,
+          separate_site_address: separateSite ? separateSiteAddress.trim() : undefined }),
       });
       const result = await response.json();
       if (!response.ok || !result.projectId) throw new Error(result.error ?? "Order confirmation failed.");
       setOrderOpen(false);
       void mutateLead();
-      router.push("/projects/" + encodeURIComponent(result.projectId));
+      router.push(projectHref(result.projectId, customerHref + "?section=proposals"));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Order confirmation failed.");
     } finally {
@@ -586,10 +591,17 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
             ) : null}
           </dl>
 
-          {lead.linked_project && (
-            <Link href={`/projects/${encodeURIComponent(lead.linked_project.id)}`} className="inline-flex rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white">
-              {lead.linked_project.archived_at ? "View archived project" : "Open project"}
-            </Link>
+          {!!lead.linked_projects?.length && (
+            <div className="space-y-2">
+              <h2 className="text-sm font-semibold">Site projects</h2>
+              {lead.linked_projects.map(project => (
+                <Link key={project.id} href={projectHref(project.id, customerHref + "?section=" + section)}
+                  className="flex min-h-11 flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm hover:border-teal-500">
+                  <span className="font-semibold">{project.site || "Project site"}</span>
+                  <span className="capitalize text-muted-foreground">{project.archived_at ? "Archived" : project.stage.replaceAll("_", " ")}</span>
+                </Link>
+              ))}
+            </div>
           )}
 
           {/* Pipeline stepper */}
@@ -605,7 +617,13 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
                     aria-label={step.label}
                     aria-pressed={active}
                     disabled={statusChanging}
-                    onClick={() => step.key === "won" && !active ? setOrderOpen(true) : void handleStageChange(step.key)}
+                    onClick={() => {
+                      if (step.key === "won" && !active) {
+                        setSeparateSite(false);
+                        setSelectedOrderId("");
+                        setOrderOpen(true);
+                      } else void handleStageChange(step.key);
+                    }}
                     className={cn(
                       "flex shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] font-bold uppercase touch-manipulation transition-colors min-w-[3.5rem]",
                       active
@@ -650,7 +668,12 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
       {section === "overview" && <LeadFieldAssignmentCard leadId={leadId} />}
 
       {section === "proposals" && <>
-      <SectionCard title="Recent proposals" icon={FileText}>
+      <SectionCard title="Recent proposals" icon={FileText} action={<Button size="sm" variant="outline" onClick={() => {
+        setSelectedOrderId("");
+        setSeparateSiteAddress("");
+        setSeparateSite(statusKey === "won");
+        setOrderOpen(true);
+      }}>Confirm an order</Button>}>
         {history.error ? <Button variant="outline" onClick={() => void history.mutate()}>Retry loading proposals</Button>
           : !history.data ? <p role="status">Loading proposals…</p>
           : history.data.length === 0 ? <p>No proposals linked yet.</p>
@@ -1065,6 +1088,14 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
               {orderOptions.data.map(order => <option key={order.id} value={order.id}>{order.site || "Site on proposal"} · {order.kw} kW · {formatCrmDateTime(order.generatedAt)}</option>)}
             </select>
           </label>}
+          {selectedOrder && <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
+            <input type="checkbox" checked={separateSite} onChange={event => setSeparateSite(event.target.checked)} />
+            Create a project for a different site
+          </label>}
+          {selectedOrder && separateSite && <label className="mt-3 block text-sm font-semibold">
+            Installation site address
+            <input className="ss-input mt-1 w-full" maxLength={300} value={separateSiteAddress} onChange={event => setSeparateSiteAddress(event.target.value)} />
+          </label>}
           {selectedOrder && <div className="mt-3 rounded-lg border p-3 text-sm">
             <p>{selectedOrder.site || "Site on proposal"} · {selectedOrder.kw} kW</p>
             <p>{selectedOrder.version ? "Pricing revision " + selectedOrder.version : "Current proposal pricing"}{selectedOrder.designVersion ? " · Design revision " + selectedOrder.designVersion : ""}</p>
@@ -1075,7 +1106,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
             <Button variant="outline" disabled={statusChanging} onClick={() => setOrderOpen(false)}>Cancel</Button>
             {orderOptions.data?.length === 0
               ? <Button disabled={statusChanging} onClick={async () => { await handleStageChange("won"); setOrderOpen(false); }}>Record offline order</Button>
-              : <Button disabled={!selectedOrder || statusChanging} onClick={() => void acceptOrder()}>Confirm order</Button>}
+              : <Button disabled={!selectedOrder || statusChanging || (separateSite && separateSiteAddress.trim().length < 5)} onClick={() => void acceptOrder()}>Confirm order</Button>}
           </div>
         </section>
       </div>}
