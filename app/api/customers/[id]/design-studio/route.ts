@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
-import { authorizeLeadRequest } from "@/lib/auth/data-access";
+import { authorizeLeadRequest, denyIfCannotAccessLead } from "@/lib/auth/data-access";
+import { denyIfStrictUnauthenticated, resolveOrgScope } from "@/lib/auth/org-scope";
 import { assertProjectDesignStudioAccess, assertOrgDesignStudioAccess } from "@/lib/billing/design-studio-entitlements";
 import { isBillingEntitlementError } from "@/lib/billing/errors";
 import { mapCustomerRow } from "@/lib/customers-map";
@@ -33,7 +34,9 @@ const workspaceRequest = z.object({ name: z.string().trim().min(1).max(80) });
 export async function POST(req: NextRequest, ctx: RouteCtx) {
   try {
     const { id: leadId } = await ctx.params;
-    const denied = await authorizeLeadRequest(req, leadId); if (denied) return denied;
+    const scope = await resolveOrgScope(req);
+    const denied = denyIfStrictUnauthenticated(scope) ?? await denyIfCannotAccessLead(leadId, scope);
+    if (denied) return denied;
     if (!leadId?.trim()) {
       return NextResponse.json({ ok: false, error: "missing_id" }, { status: 400 });
     }
@@ -66,7 +69,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
     if (body.trim()) {
       const input = workspaceRequest.safeParse(JSON.parse(body));
       if (!input.success) return NextResponse.json({ ok: false, error: "Enter a site name up to 80 characters." }, { status: 400 });
-      const organizationId = leadRow.organization_id;
+      const organizationId = leadRow.organization_id ?? (scope.mode === "legacy" ? scope.organizationId : null);
       const admin = createSupabaseAdmin();
       if (!organizationId || !admin) return NextResponse.json({ ok: false, error: "The customer must belong to an organization." }, { status: 409 });
       await assertOrgDesignStudioAccess(String(organizationId), req);
