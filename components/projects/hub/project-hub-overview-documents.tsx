@@ -11,6 +11,7 @@ import type { ProjectDocumentCategory } from "@/lib/project-document-types";
 import { cn } from "@/lib/utils";
 import { ArrowUpRight, FolderOpen } from "lucide-react";
 import Link from "next/link";
+import { useDocumentSync } from "@/hooks/use-document-sync";
 import useSWR from "swr";
 
 function summaryLine(byCategory: Record<string, number>): string {
@@ -42,10 +43,12 @@ export function ProjectHubOverviewDocuments({
   project: ProjectListItem;
 }) {
   const key = projectDocumentsSummaryKey(project.id);
-  const { data, isLoading } = useSWR(key, fetchProjectDocumentsSummary, {
-    revalidateOnFocus: false,
+  const { data, error, isLoading, mutate } = useSWR(key, fetchProjectDocumentsSummary, {
+    revalidateOnFocus: true,
     dedupingInterval: 10_000,
   });
+
+  useDocumentSync(project.lead_id ?? project.design_customer_id ?? null, mutate);
 
   const href = `/projects/${encodeURIComponent(project.id)}?tab=documents`;
 
@@ -58,7 +61,7 @@ export function ProjectHubOverviewDocuments({
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 pt-0 sm:flex-row sm:items-center sm:justify-between">
-        {isLoading && !data ? (
+        {error ? <button type="button" className="text-sm underline" onClick={() => void mutate()}>Could not load file counts. Retry</button> : isLoading && !data ? (
           <Skeleton className="h-5 w-48" />
         ) : (
           <p className="text-xs font-medium text-slate-600 dark:text-slate-300">

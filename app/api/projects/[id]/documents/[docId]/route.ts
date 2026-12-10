@@ -4,6 +4,8 @@
  * DELETE /api/projects/[id]/documents/[docId] — Soft-archive + remove storage object
  */
 import { NextRequest, NextResponse } from "next/server";
+import { resolveOrgScope } from "@/lib/auth/org-scope";
+import { logProjectActivity } from "@/lib/project-activity-logger";
 import { authorizeProjectRequest } from "@/lib/auth/data-access";
 import { z } from "zod";
 import { removeProjectDocumentFile } from "@/lib/project-document-upload";
@@ -70,6 +72,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx) {
 
 const patchSchema = z.object({
   doc_category: z.string().optional(),
+  verified: z.boolean().optional(),
   notes: z.string().max(2000).optional().nullable(),
   actor_role: z.enum(["owner", "admin", "manager", "technician"]).optional().nullable(),
   actor_profile_id: z.string().uuid().optional().nullable(),
@@ -108,14 +111,26 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
       docCategory = parsed.doc_category;
     }
 
+    const scope = await resolveOrgScope(req);
+    if (parsed.verified !== undefined && !scope.session?.userId) {
+      return NextResponse.json({ ok: false, error: "Sign in to verify a document." }, { status: 403 });
+    }
     const data = await updateProjectDocumentMeta(projectId, docId, {
       doc_category: docCategory,
       notes: parsed.notes,
+      verified: parsed.verified,
+      verifiedBy: scope.session?.userId,
     });
     if (!data) {
       return NextResponse.json({ ok: false, error: "document_not_found" }, { status: 404 });
     }
 
+    if (parsed.verified !== undefined && ctxProject.project.organization_id) {
+      await logProjectActivity({ organizationId: ctxProject.project.organization_id, projectId,
+        eventType: "custom", eventTitle: parsed.verified ? "Document verified" : "Document verification cleared",
+        metadata: { document_id: docId, verified_by_user_id: scope.session?.userId },
+      });
+    }
     const withUrl = await getProjectDocumentById(projectId, docId, true);
     return NextResponse.json(
       { ok: true, data: withUrl ?? data },

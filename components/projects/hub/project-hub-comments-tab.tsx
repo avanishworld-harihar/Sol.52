@@ -377,7 +377,7 @@ export function ProjectHubCommentsTab({
 
   if (isLoading && !comments) {
     return (
-      <div id="project-hub-panel-comments" role="tabpanel" aria-labelledby="project-hub-tab-comments">
+      <div id="project-hub-panel-comments" role="tabpanel" aria-labelledby="project-hub-tab-comments-sub">
         <CommentsSkeleton />
       </div>
     );
@@ -388,7 +388,7 @@ export function ProjectHubCommentsTab({
       <Card
         id="project-hub-panel-comments"
         role="tabpanel"
-        aria-labelledby="project-hub-tab-comments"
+        aria-labelledby="project-hub-tab-comments-sub"
         className="border-red-200/90 bg-red-50/90 dark:border-red-900/50 dark:bg-red-950/30"
       >
         <CardContent className="space-y-3 p-5">
@@ -407,7 +407,7 @@ export function ProjectHubCommentsTab({
     <div
       id="project-hub-panel-comments"
       role="tabpanel"
-      aria-labelledby="project-hub-tab-comments"
+      aria-labelledby="project-hub-tab-comments-sub"
       className="space-y-4"
     >
       <Card className="page-lite-item border-slate-200/90 dark:border-white/10">

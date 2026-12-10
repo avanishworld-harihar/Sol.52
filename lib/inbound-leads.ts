@@ -26,7 +26,7 @@ export type InboundLeadInput = {
   city?: string;
   state?: string | null;
   discom?: string;
-  monthly_bill?: number;
+  monthly_bill?: number | null;
   email?: string | null;
   /** Optional DISCOM consumer number (bill). */
   consumer_id?: string | null;
@@ -191,8 +191,7 @@ export async function processInboundLead(input: InboundLeadInput): Promise<Inbou
     state: input.state ?? null,
     discom: (input.discom ?? "").trim() || "Unknown",
     email: input.email ?? null,
-    monthly_bill:
-      typeof input.monthly_bill === "number" && input.monthly_bill > 0 ? input.monthly_bill : 0,
+    monthly_bill: input.monthly_bill ?? null,
     phone,
     status: "new",
     source: input.source,

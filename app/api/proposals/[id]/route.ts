@@ -11,7 +11,8 @@ import {
   createAndAcceptSnapshot,
   getLatestSnapshot,
 } from "@/lib/proposal-snapshot-store";
-import { upsertPipelineProject } from "@/lib/supabase";
+import { createSupabaseAdmin } from "@/lib/supabase-admin";
+import { denyIfCannotAccessLead } from "@/lib/auth/data-access";
 import { denyIfCrossOrg, denyIfStrictUnauthenticated, resolveOrgScope } from "@/lib/auth/org-scope";
 import { fetchProposalOrgId } from "@/lib/auth/resource-org";
 
@@ -23,6 +24,7 @@ const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-
 
 const patchBodySchema = z.object({
   proposal_status: proposalStatusSchema,
+  expected_pricing_snapshot_id: z.string().uuid().nullable().optional(),
   /** Optional actor identifier (future auth — user email / id). */
   actor: z.string().max(200).optional(),
 });
@@ -88,10 +90,8 @@ async function onProposalApproved(
   fromStatus: string,
   proposal: Awaited<ReturnType<typeof getProposalById>>,
   actor?: string
-): Promise<{ projectId: string | null }> {
-  if (!proposal) return { projectId: null };
-
-  let projectId: string | null = null;
+): Promise<void> {
+  if (!proposal) return;
 
   try {
     const pricing = await getProposalPricingByProposalId(proposalId);
@@ -128,51 +128,10 @@ async function onProposalApproved(
       { from_status: fromStatus, to_status: "approved" },
       actor
     );
-
-    // Ensure a Project pipeline card exists + CRM lead Won (single Won gesture).
-    if (proposal.lead_id) {
-      try {
-        const { syncLeadWonFromProposalApproval } = await import("@/lib/proposal-won-sync");
-        await syncLeadWonFromProposalApproval(proposal.lead_id);
-
-        const project = await upsertPipelineProject({
-          lead_id: proposal.lead_id,
-          official_name: proposal.customer_name,
-          capacity_kw: `${proposal.ppt_input?.systemKw ?? ""} kW`,
-          contract_amount_inr:
-            typeof pricing?.final_amount_inr === "number"
-              ? pricing.final_amount_inr
-              : null,
-          detail: proposal.location?.trim() || undefined,
-          status: "pending",
-          install_progress: 20,
-          next_action: "Material planning",
-          dashboard_visible: true,
-          record_type: "operational",
-          project_origin: "crm_won",
-        });
-        if (project && typeof project["id"] === "string") {
-          projectId = project["id"] as string;
-          void appendApprovalEvent(
-            proposalId,
-            "project_created",
-            {
-              project_id: projectId,
-              lead_id: proposal.lead_id,
-              capacity_kw: proposal.ppt_input?.systemKw,
-            },
-            actor
-          );
-        }
-      } catch (err) {
-        console.warn("[proposals/[id] PATCH] onApproved project upsert:", err instanceof Error ? err.message : err);
-      }
-    }
   } catch (err) {
     console.warn("[proposals/[id] PATCH] onProposalApproved side-effect:", err instanceof Error ? err.message : err);
   }
 
-  return { projectId };
 }
 
 // ─── Route handlers ───────────────────────────────────────────────────────────
@@ -235,8 +194,29 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
 
     const actor = body.actor;
 
-    // Persist the status change first.
-    const ok = await updateProposalStatus(proposal.id, toStatus);
+    let acceptedProjectId: string | null = null;
+    if (toStatus === "approved" && proposal.lead_id) {
+      const denied = await denyIfCannotAccessLead(proposal.lead_id, scope);
+      if (denied) return denied;
+      const admin = createSupabaseAdmin();
+      if (!admin || !scope.organizationId) return NextResponse.json({ ok: false, error: "Order handoff unavailable." }, { status: 503 });
+      const pricing = await getProposalPricingByProposalId(proposal.id);
+      const snapshot = await getLatestSnapshot(proposal.id);
+      if (body.expected_pricing_snapshot_id !== undefined && body.expected_pricing_snapshot_id !== (snapshot?.id ?? null)) {
+        return NextResponse.json({ ok: false, error: "Proposal pricing changed. Reopen the order and review the new revision." }, { status: 409 });
+      }
+      const { data, error } = await admin.rpc("accept_project_order", {
+        p_proposal: proposal.id, p_lead: proposal.lead_id, p_org: scope.organizationId,
+        p_capacity: proposal.ppt_input?.systemKw ? String(proposal.ppt_input.systemKw) + " kW" : null,
+        p_amount: snapshot?.snapshot_data.final_amount_inr ?? pricing?.final_amount_inr ?? null,
+        p_design: proposal.ppt_input?.issuedDesignRevision ?? null,
+        p_site: proposal.location ?? null,
+      });
+      if (error) return NextResponse.json({ ok: false, error: error.code === "P0001" ? error.message : "Could not confirm the project order." }, { status: error.code === "P0001" ? 409 : 503 });
+      acceptedProjectId = data;
+    }
+
+    const ok = acceptedProjectId || await updateProposalStatus(proposal.id, toStatus);
     if (!ok) return NextResponse.json({ ok: false, error: "update_failed" }, { status: 503 });
 
     // Lifecycle side-effects — fire-and-forget, never block response.
@@ -245,8 +225,10 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     if (toStatus === "sent" && fromStatus !== "sent") {
       void onProposalSent(proposal.id, fromStatus, actor);
     } else if (toStatus === "approved") {
-      const result = await onProposalApproved(proposal.id, fromStatus, proposal, actor);
-      projectId = result.projectId;
+      if (fromStatus !== "approved" || !proposal.accepted_snapshot_id) {
+        await onProposalApproved(proposal.id, fromStatus, proposal, actor);
+      }
+      projectId = acceptedProjectId;
     } else if (toStatus !== fromStatus) {
       // Record all other status transitions as events.
       void appendApprovalEvent(

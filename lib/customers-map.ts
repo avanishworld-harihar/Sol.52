@@ -18,6 +18,7 @@ export function mapCustomerRow(row: Record<string, unknown>): CustomerLead {
     city: String(row.city ?? ""),
     discom: String(row.discom ?? ""),
     monthly_bill: Number(row.monthly_bill ?? row.monthlyBill ?? 0) || 0,
+    monthly_bill_known: (row.monthly_bill ?? row.monthlyBill) != null,
     status: normalizeLeadStatus(String(row.status ?? "new")),
     phone,
     source: row.source != null ? String(row.source) : null,

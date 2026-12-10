@@ -119,6 +119,18 @@ export function ProjectHubOverviewTab({ project }: { project: ProjectListItem })
       aria-labelledby="project-hub-tab-overview"
       className="space-y-4"
     >
+      {project.accepted_order && (
+        <section aria-label="Accepted order" className="rounded-xl border bg-background p-4">
+          <h2 className="text-sm font-semibold">Accepted order</h2>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <span>{project.accepted_order.site || siteLine || "Project site"}</span>
+            <span>{project.accepted_order.capacity || "Capacity pending"}</span>
+            <span>{project.accepted_order.amount_inr == null ? "Contract amount pending" : "₹" + project.accepted_order.amount_inr.toLocaleString("en-IN")}</span>
+            {project.accepted_order.design && <span>Design revision {project.accepted_order.design.version}</span>}
+            <Link href={"/proposal/" + encodeURIComponent(project.accepted_order.proposal_id)} className="font-semibold underline">Accepted proposal</Link>
+          </div>
+        </section>
+      )}
       <ProjectIntelligenceCard project={project} />
       {(project.lead_id || project.lead_name) && (
         <Card className="page-lite-item border-slate-200/90 dark:border-white/10">

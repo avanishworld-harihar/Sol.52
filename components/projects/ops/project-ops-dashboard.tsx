@@ -9,7 +9,6 @@ import { ProjectOpsUrgentList } from "@/components/projects/ops/project-ops-urge
 import { ProjectOpsReports } from "@/components/projects/ops/project-ops-reports";
 import type { ProjectDashboardStats, ProjectListItem } from "@/lib/project-api-client";
 import { cn } from "@/lib/utils";
-import { ChevronDown } from "lucide-react";
 import { useState } from "react";
 
 function OpsDashboardBody({
@@ -36,8 +35,8 @@ function OpsDashboardBody({
       <div className="grid gap-2 max-sm:gap-1.5 sm:gap-4 lg:grid-cols-12">
         <ProjectOpsHealthRing stats={stats} className="lg:col-span-5" />
         <ProjectOpsStageBreakdown stats={stats} className="lg:col-span-7" />
-        <ProjectOpsUrgentList projects={projects} className="lg:col-span-6" />
-        <ProjectOpsPaymentsDue projects={projects} className="lg:col-span-6" />
+        {projects && <ProjectOpsUrgentList projects={projects} className="lg:col-span-6" />}
+        {projects && <ProjectOpsPaymentsDue projects={projects} className="lg:col-span-6" />}
       </div>
       <ProjectOpsReports />
     </section>
@@ -57,47 +56,18 @@ export function ProjectOpsDashboard({
   className?: string;
   onPendingCollectionClick?: () => void;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-
-  if (loading && !stats) {
-    return <ProjectOpsDashboardSkeleton className={className} />;
-  }
-
+  const [open, setOpen] = useState(false);
   return (
-    <>
-      <div className={cn("sm:hidden", className)}>
-        <button
-          type="button"
-          aria-expanded={mobileOpen}
-          onClick={() => setMobileOpen((o) => !o)}
-          className="flex min-h-[28px] w-full items-center justify-between gap-2 rounded-md border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-left text-[11px] font-bold text-slate-700 dark:border-white/10 dark:bg-[#0c1017] dark:text-slate-200"
-        >
-          <span>Operations dashboard</span>
-          <ChevronDown
-            className={cn("h-3.5 w-3.5 shrink-0 transition-transform", mobileOpen && "rotate-180")}
-            aria-hidden
-          />
-        </button>
-        {mobileOpen ? (
-          <div className="mt-1">
-            <OpsDashboardBody
-              stats={stats}
-              projects={projects}
-              className="!p-0"
-              onPendingCollectionClick={onPendingCollectionClick}
-            />
-          </div>
-        ) : null}
-      </div>
-
-      <div className="hidden sm:block">
-        <OpsDashboardBody
-          stats={stats}
-          projects={projects}
-          className={className}
-          onPendingCollectionClick={onPendingCollectionClick}
-        />
-      </div>
-    </>
+    <details className={cn("rounded-xl border bg-background p-3", className)}
+      onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-sm font-semibold">Operations dashboard</summary>
+      {open && (
+        <div className="mt-3">
+          {loading && !stats ? <ProjectOpsDashboardSkeleton /> : (
+            <OpsDashboardBody stats={stats} projects={projects} onPendingCollectionClick={onPendingCollectionClick} />
+          )}
+        </div>
+      )}
+    </details>
   );
 }

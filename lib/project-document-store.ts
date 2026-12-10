@@ -18,9 +18,10 @@ import { archiveCustomerAsset, getCustomerAssetById } from "@/lib/customer-asset
 import { archiveProposalAsset, getProposalAssetById } from "@/lib/proposal-asset-store";
 import {
   documentCategoryDbToProjectDocCategory,
-  projectDocCategoryToDbCategory,
+  projectDocCategoryToProjectAssetCategory,
 } from "@/lib/document-category-registry";
 import type { DocumentOwner } from "@/lib/document-category-registry";
+import { formatHubCategoryNotes, parseHubCategoryNotes, unifiedRowHubCategory, countByHubCategoryFromUnifiedRows } from "@/lib/documents-hub-ui-categories";
 import { listUnifiedProjectDocuments } from "@/lib/unified-documents-store";
 import type { UnifiedDocumentRow } from "@/lib/unified-documents-types";
 
@@ -40,6 +41,7 @@ export interface ProjectDocumentRow {
   size_bytes: number;
   uploaded_by_id: string | null;
   notes: string | null;
+  verified_at?: string | null;
   linked_entity_type: string | null;
   linked_entity_id: string | null;
   archived_at: string | null;
@@ -65,7 +67,7 @@ function unifiedRowToProjectDocument(
   orgId: string
 ): ProjectDocumentWithUrl {
   const docCategory =
-    documentCategoryDbToProjectDocCategory(row.category) ?? row.category;
+    unifiedRowHubCategory(row);
   return {
     id: row.id,
     organization_id: orgId,
@@ -78,6 +80,7 @@ function unifiedRowToProjectDocument(
     size_bytes: row.size_bytes,
     uploaded_by_id: null,
     notes: row.notes ?? null,
+    verified_at: row.verified_at ?? null,
     linked_entity_type: row.source,
     linked_entity_id: row.proposal_id,
     archived_at: null,
@@ -102,6 +105,7 @@ export async function getProjectOrgContext(
         | "assigned_manager_id"
         | "assigned_tech_id"
         | "lead_id"
+        | "design_customer_id"
       >;
     }
   | { ok: false; error: string }
@@ -112,7 +116,7 @@ export async function getProjectOrgContext(
   const { data, error } = await client
     .from("projects")
     .select(
-      "id, organization_id, current_stage, assigned_manager_id, assigned_tech_id, lead_id"
+      "id, organization_id, current_stage, assigned_manager_id, assigned_tech_id, lead_id, design_customer_id"
     )
     .eq("id", projectId)
     .maybeSingle();
@@ -131,6 +135,7 @@ export async function getProjectOrgContext(
       | "assigned_manager_id"
       | "assigned_tech_id"
       | "lead_id"
+      | "design_customer_id"
     >,
   };
 }
@@ -149,13 +154,11 @@ export async function listProjectDocuments(
   void opts?.includeArchived;
   const ctx = await getProjectOrgContext(projectId);
   const orgId = ctx.ok ? ctx.project.organization_id! : "";
-  const dbCategory = opts?.category ? projectDocCategoryToDbCategory(opts.category) : null;
   const { items } = await listUnifiedProjectDocuments(projectId, {
     owner: opts?.owner ?? null,
-    category: dbCategory,
     q: opts?.q ?? undefined,
-  });
-  let mapped = items.map((row) => unifiedRowToProjectDocument(row, projectId, orgId));
+  }, opts?.withUrls ?? true);
+  let mapped = items.filter(row => !opts?.category || unifiedRowHubCategory(row) === opts.category).map((row) => unifiedRowToProjectDocument(row, projectId, orgId));
   if (opts?.stage) {
     mapped = mapped.filter((r) => r.stage_at_upload === opts.stage);
   }
@@ -165,14 +168,10 @@ export async function listProjectDocuments(
 export async function getProjectDocumentSummary(
   projectId: string
 ): Promise<ProjectDocumentSummary> {
-  const { summary } = await listUnifiedProjectDocuments(projectId);
-  const by_category: Record<string, number> = {};
-  for (const [cat, n] of Object.entries(summary.by_category)) {
-    const projCat = documentCategoryDbToProjectDocCategory(cat) ?? cat;
-    by_category[projCat] = (by_category[projCat] ?? 0) + n;
-  }
+  const { items, summary } = await listUnifiedProjectDocuments(projectId, {}, false);
+  const { all: total, ...by_category } = countByHubCategoryFromUnifiedRows(items);
   return {
-    total: summary.total,
+    total,
     by_category,
     by_owner: summary.by_owner,
   };
@@ -188,7 +187,7 @@ export async function getProjectDocumentById(
 
   const ctx = await getProjectOrgContext(projectId);
   const leadId =
-    ctx.ok && ctx.project.lead_id != null ? String(ctx.project.lead_id) : null;
+    ctx.ok ? ctx.project.lead_id ?? ctx.project.design_customer_id ?? null : null;
   const orgId = ctx.ok ? ctx.project.organization_id! : "";
 
   const asset = await getProjectAssetById(projectId, documentId);
@@ -329,14 +328,29 @@ export async function updateProjectDocumentMeta(
   patch: {
     doc_category?: ProjectDocumentCategory;
     notes?: string | null;
+    verified?: boolean;
+    verifiedBy?: string;
   }
 ): Promise<ProjectDocumentRow | null> {
-  void patch;
+  const client = db();
   const asset = await getProjectAssetById(projectId, documentId);
-  if (asset) {
-    return projectAssetToLegacyDocumentRow(asset) as unknown as ProjectDocumentRow;
-  }
-  return null;
+  if (!client || !asset || asset.archived_at) return null;
+  const currentCategory = parseHubCategoryNotes(asset.notes) ?? asset.category;
+  const category = patch.doc_category ?? currentCategory;
+  const storageCategory = projectDocCategoryToProjectAssetCategory(category);
+  if (!storageCategory) throw new Error("Choose a project document category.");
+  const existingNotes = asset.notes?.replace(/^\[hub_category:[a-z_]+\]\s*/, "") ?? "";
+  const notes = [formatHubCategoryNotes(category as ProjectDocumentCategory), patch.notes === undefined ? existingNotes : patch.notes]
+    .filter(Boolean).join(" ");
+  const { data, error } = await client.from("project_assets").update({ category: storageCategory, notes,
+    ...(patch.verified !== undefined || category !== currentCategory ? {
+      verified_at: patch.verified ? new Date().toISOString() : null,
+      verified_by_user_id: patch.verified ? patch.verifiedBy : null,
+    } : {}),
+  })
+    .eq("id", documentId).eq("project_id", projectId).is("archived_at", null).select("*").maybeSingle();
+  if (error) throw new Error("Could not save document details.");
+  return data ? projectAssetToLegacyDocumentRow(data) as unknown as ProjectDocumentRow : null;
 }
 
 export async function archiveProjectDocument(
@@ -354,7 +368,7 @@ export async function archiveProjectDocument(
   if (customerAsset) {
     const ctx = await getProjectOrgContext(projectId);
     const leadId =
-      ctx.ok && ctx.project.lead_id != null ? String(ctx.project.lead_id) : null;
+      ctx.ok ? ctx.project.lead_id ?? ctx.project.design_customer_id ?? null : null;
     if (leadId && customerAsset.customer_id === leadId) {
       const ok = await archiveCustomerAsset(documentId);
       if (!ok) return null;
@@ -384,7 +398,7 @@ export async function archiveProjectDocument(
   if (proposalAsset) {
     const ctx = await getProjectOrgContext(projectId);
     const leadId =
-      ctx.ok && ctx.project.lead_id != null ? String(ctx.project.lead_id) : null;
+      ctx.ok ? ctx.project.lead_id ?? ctx.project.design_customer_id ?? null : null;
     if (leadId && proposalAsset.customer_id === leadId) {
       const ok = await archiveProposalAsset(documentId);
       if (!ok) return null;

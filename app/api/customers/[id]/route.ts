@@ -5,11 +5,8 @@ import { mapCustomerRow } from "@/lib/customers-map";
 import { appendActivityEvent } from "@/lib/followup-store";
 import { LEAD_STATUS_KEYS } from "@/lib/lead-status";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
-import { bumpLeadStatus, supabase, resolveLeadsTable } from "@/lib/supabase";
-import {
-  ensureProjectForWonLead,
-  isWonLeadStatus,
-} from "@/lib/project-store";
+import { bumpLeadStatus, onLeadMarkedWon, supabase, resolveLeadsTable } from "@/lib/supabase";
+import { isWonLeadStatus } from "@/lib/project-store";
 import { denyIfStrictUnauthenticated, resolveOrgScope } from "@/lib/auth/org-scope";
 import { denyIfCannotAccessLead, isOrganizationMemberUser, mayChooseAssignee } from "@/lib/auth/data-access";
 
@@ -36,29 +33,37 @@ export async function GET(req: NextRequest, ctx: RouteCtx) {
     if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 400 });
     if (!data) return NextResponse.json({ ok: false, error: "lead_not_found" }, { status: 404 });
 
-    let row = data as Record<string, unknown>;
-    try {
-      const { repairLeadNameFromLinkedProject } = await import("@/lib/crm-repair-lead-name");
-      const restored = await repairLeadNameFromLinkedProject(
-        db,
-        id,
-        String(row.name ?? "")
-      );
-      if (restored) {
-        const { data: refreshed } = await db.from(leadsTable).select("*").eq("id", id).maybeSingle();
-        if (refreshed) row = refreshed as Record<string, unknown>;
-      }
-    } catch {
-      /* best-effort */
+    if (req.nextUrl.searchParams.get("order_options") === "1") {
+      const scopeOrg = data.organization_id ?? scope.organizationId;
+      if (!scopeOrg) return NextResponse.json({ ok: false, error: "Customer organization unavailable." }, { status: 409 });
+      const { data: proposals, error: proposalError } = await db.from("proposals")
+        .select("id, location, system_kw, generated_at, ppt_input")
+        .eq("lead_id", id).eq("organization_id", scopeOrg)
+        .in("proposal_status", ["sent", "approved"])
+        .order("generated_at", { ascending: false }).limit(30);
+      if (proposalError) return NextResponse.json({ ok: false, error: "Could not load eligible proposals." }, { status: 503 });
+      const { getLatestSnapshot } = await import("@/lib/proposal-snapshot-store");
+      const { getProposalPricingByProposalId } = await import("@/lib/proposal-pricing-store");
+      const options = await Promise.all((proposals ?? []).map(async proposal => {
+        const snapshot = await getLatestSnapshot(proposal.id);
+        const pricing = snapshot?.snapshot_data ?? await getProposalPricingByProposalId(proposal.id);
+        return { id: proposal.id, site: proposal.location, kw: proposal.system_kw,
+          generatedAt: proposal.generated_at, pricingSnapshotId: snapshot?.id ?? null, version: snapshot?.version ?? null,
+          designVersion: proposal.ppt_input?.issuedDesignRevision?.version ?? null,
+          amount: pricing?.final_amount_inr ?? null };
+      }));
+      return NextResponse.json({ ok: true, data: options });
     }
 
-    const mapped = mapCustomerRow(row);
+    const mapped = mapCustomerRow(data);
     if (isWonLeadStatus(mapped.status)) {
-      await ensureProjectForWonLead(id, {
-        name: mapped.name,
-        consumer_name: mapped.consumer_name,
-        city: mapped.city,
-      });
+      const { data: project, error: projectError } = await db.from("projects")
+        .select("id, archived_at").eq("lead_id", id).eq("record_type", "operational")
+        .order("archived_at", { ascending: true, nullsFirst: true })
+        .order("created_at", { ascending: false }).limit(1).maybeSingle();
+      return NextResponse.json({ ok: true, data: {
+        ...mapped, linked_project: projectError ? null : project,
+      } });
     }
     return NextResponse.json({ ok: true, data: mapped });
   } catch (error) {
@@ -114,7 +119,7 @@ const patchSchema = z
     discom: z.string().max(160).optional(),
     email: z.union([z.string().email().max(160), z.literal("")]).optional().nullable(),
     phone: z.string().max(40).optional().nullable(),
-    monthly_bill: z.number().nonnegative().optional(),
+    monthly_bill: z.number().nonnegative().nullable().optional(),
     consumer_id: z.string().max(160).optional().nullable(),
     survey_status: z.string().max(40).optional().nullable(),
     area: z.enum(["urban", "rural"]).optional().nullable(),
@@ -231,12 +236,15 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     }
 
     let previousName: string | null = null;
-    if (patch.name) {
-      const { data: before } = await db
+    let previousStatus: string | null = null;
+    if (patch.name || patch.status) {
+      const { data: before, error: beforeError } = await db
         .from(leadsTable)
-        .select("name")
+        .select("name, status")
         .eq("id", id)
         .maybeSingle();
+      if (beforeError) return NextResponse.json({ ok: false, error: "Could not read the current customer." }, { status: 503 });
+      previousStatus = before?.status ?? null;
       previousName = before?.name != null ? String(before.name) : null;
     }
 
@@ -251,6 +259,10 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
           ? "This phone is already on another lead. Run migration 073 (household shared phone), or clear/change the phone."
           : updateErr ?? "Lead update failed";
       return NextResponse.json({ ok: false, error: friendly }, { status: 400 });
+    }
+
+    if (isWonLeadStatus(patch.status) && !isWonLeadStatus(previousStatus)) {
+      await onLeadMarkedWon(id, updatedRow);
     }
 
     if (patch.name?.trim()) {

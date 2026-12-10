@@ -20,7 +20,7 @@ export function ProjectHubExecutionTab({ project, onOpenTasks }: { project: Proj
     { label: "Technician", value: project.tech_name?.trim() || "Unassigned", icon: UserRound },
   ];
   return (
-    <div id="project-hub-panel-execution" role="tabpanel" aria-labelledby="project-hub-tab-execution" className="space-y-4">
+    <div id="project-hub-panel-execution" role="tabpanel" aria-labelledby="project-hub-tab-execution-sub" className="space-y-4">
       <Card className="border-slate-200/90 dark:border-white/10">
         <CardHeader className="pb-2"><CardTitle className="text-sm font-extrabold">Delivery control</CardTitle></CardHeader>
         <CardContent className="grid gap-2 pt-0 sm:grid-cols-2">

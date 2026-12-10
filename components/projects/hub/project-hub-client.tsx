@@ -14,6 +14,7 @@ import { ProjectHubExecutionTab } from "@/components/projects/hub/project-hub-ex
 import { ProjectHubSkeleton } from "@/components/projects/hub/project-hub-skeleton";
 import {
   ProjectHubTabBar,
+  WORK_SECTIONS,
   resolveProjectHubTab,
   type ProjectHubTabId,
 } from "@/components/projects/hub/project-hub-tab-bar";
@@ -23,6 +24,7 @@ import { useToast } from "@/components/ui/toast-center";
 import { WorkspacePage, WorkspaceStaggerItem } from "@/components/workspace";
 import { revalidateProjectHubCaches } from "@/lib/project-hub-cache";
 import { projectDisplayName } from "@/lib/project-list-utils";
+import { useAppSession } from "@/hooks/use-app-session";
 import { useShell } from "@/lib/shell-context";
 import {
   advanceProjectStage,
@@ -55,6 +57,9 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
   const [activeTab, setActiveTab] = useState<ProjectHubTabId>(resolvedTab);
   const [advanceOpen, setAdvanceOpen] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
+  const { session: appSession } = useAppSession();
+  const [exceptionReason, setExceptionReason] = useState("");
+  const [testingConfirmed, setTestingConfirmed] = useState(false);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [completionDate, setCompletionDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [completionNote, setCompletionNote] = useState("");
@@ -165,10 +170,10 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
   }, [project, projectId, refreshHub, toast]);
 
   const handleComplete = useCallback(async () => {
-    if (!completionDate) return;
+    if (!completionDate || !testingConfirmed) return;
     setStatusBusy(true);
     try {
-      const res = await completeProject(projectId, { completionDate, note: completionNote });
+      const res = await completeProject(projectId, { completionDate, note: completionNote, testingConfirmed, exceptionReason });
       if (!res.ok) throw new Error(res.error ?? "complete_failed");
       await refreshHub();
       setCompleteOpen(false);
@@ -178,7 +183,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
     } finally {
       setStatusBusy(false);
     }
-  }, [completionDate, completionNote, projectId, refreshHub, toast]);
+  }, [completionDate, completionNote, testingConfirmed, exceptionReason, projectId, refreshHub, toast]);
 
   if (isLoading && !project) {
     return <ProjectHubSkeleton />;
@@ -224,7 +229,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
           project={project}
           statusBusy={statusBusy}
           onAdvanceClick={() => setAdvanceOpen(true)}
-          onCompleteClick={() => setCompleteOpen(true)}
+          onCompleteClick={() => { setTestingConfirmed(false); setExceptionReason(""); setCompleteOpen(true); }}
           onStageStatusChange={handleStageStatusChange}
           onNmSubstatusChange={handleNmSubstatusChange}
         />
@@ -233,6 +238,28 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       <WorkspaceStaggerItem>
         <ProjectHubTabBar active={activeTab} onChange={handleTabChange} />
       </WorkspaceStaggerItem>
+
+      {activeTab === "overview" && project.next_action?.trim() && project.current_stage !== "completed" && (
+        <WorkspaceStaggerItem>
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/25" aria-label="Next project action">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-teal-800 dark:text-teal-300">Next action</p>
+              <p className="mt-1 break-words text-base font-semibold">{project.next_action}</p>
+            </div>
+            <Button variant="outline" className="min-h-11" onClick={() => handleTabChange("tasks")}>Open tasks</Button>
+          </section>
+        </WorkspaceStaggerItem>
+      )}
+
+      {(WORK_SECTIONS.some(section => section.id === activeTab) || activeTab === "timeline" || activeTab === "comments") && (
+        <nav aria-label={activeTab === "timeline" || activeTab === "comments" ? "Activity views" : "Project work views"} className="flex flex-wrap gap-2">
+          {(activeTab === "timeline" || activeTab === "comments"
+            ? [{id: "timeline", label: "Timeline"}, {id: "comments", label: "Team comments"}] as const
+            : WORK_SECTIONS).map(section => <Button key={section.id} id={"project-hub-tab-" + section.id + "-sub"}
+              variant={activeTab === section.id ? "default" : "outline"} className="min-h-11"
+              aria-pressed={activeTab === section.id} onClick={() => handleTabChange(section.id)}>{section.label}</Button>)}
+        </nav>
+      )}
 
       <WorkspaceStaggerItem className="min-w-0 overflow-x-hidden">
         {activeTab === "overview" ? <ProjectHubOverviewTab project={project} /> : null}
@@ -267,7 +294,7 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
       {completeOpen ? (
         <div className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-sm sm:items-center sm:p-4">
           <div className="w-full max-w-md rounded-t-2xl border border-slate-200 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl dark:border-white/10 dark:bg-[#0c1017] sm:rounded-2xl">
-            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Complete this project</h2>
+            <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Review commissioning</h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
               Completion is saved in the project timeline. Pending tasks and payments remain visible for follow-up.
             </p>
@@ -275,9 +302,14 @@ export function ProjectHubClient({ projectId }: { projectId: string }) {
             <input type="date" value={completionDate} onChange={(e) => setCompletionDate(e.target.value)} className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm dark:border-white/10 dark:bg-white/5" />
             <label className="mt-3 block text-xs font-bold uppercase tracking-wide text-slate-500">Handover note (optional)</label>
             <textarea value={completionNote} onChange={(e) => setCompletionNote(e.target.value)} maxLength={500} rows={3} placeholder="Commissioning, handover or pending collection note" className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm dark:border-white/10 dark:bg-white/5" />
+            <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={testingConfirmed} onChange={event => setTestingConfirmed(event.target.checked)} /> Site testing and commissioning checks are complete.</label>
+            {appSession?.gates.orgRole === "company_admin" && <details className="mt-3 rounded-lg border p-3 text-sm">
+              <summary className="cursor-pointer">Record a commissioning exception</summary>
+              <textarea aria-label="Commissioning exception reason" className="mt-2 w-full rounded-lg border bg-background p-2" rows={2} maxLength={500} value={exceptionReason} onChange={event => setExceptionReason(event.target.value)} />
+            </details>}
             <div className="mt-5 flex gap-2">
               <Button variant="outline" className="flex-1" disabled={statusBusy} onClick={() => setCompleteOpen(false)}>Cancel</Button>
-              <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700" disabled={statusBusy || !completionDate} onClick={() => void handleComplete()}>{statusBusy ? "Completing…" : "Complete project"}</Button>
+              <Button className="flex-1 bg-emerald-600 hover:bg-emerald-700" disabled={statusBusy || !completionDate || !testingConfirmed} onClick={() => void handleComplete()}>{statusBusy ? "Completing…" : "Complete project"}</Button>
             </div>
           </div>
         </div>

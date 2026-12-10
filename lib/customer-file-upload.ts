@@ -1,7 +1,8 @@
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 
 /** CRM lead attachments — bills, site photos, documents. */
-const BUCKET = "customer-files";
+export const PRIVATE_CUSTOMER_FILES_BUCKET = "customer-files-private";
+const BUCKET = PRIVATE_CUSTOMER_FILES_BUCKET;
 
 const IMAGE_MIME = new Set([
   "image/png",
@@ -47,11 +48,13 @@ async function ensureBucket() {
   if (!admin) return { ok: false as const, error: "SUPABASE_SERVICE_ROLE_KEY missing." };
 
   const { data: bucket } = await admin.storage.getBucket(BUCKET);
-  if (bucket) return { ok: true as const, admin };
+  if (bucket) return bucket.public
+    ? { ok: false as const, error: "Customer document storage must be private." }
+    : { ok: true as const, admin };
 
   const allMime = [...new Set([...IMAGE_MIME, ...DOC_MIME])];
   const { error: createErr } = await admin.storage.createBucket(BUCKET, {
-    public: true,
+    public: false,
     fileSizeLimit: MAX_BYTES,
     allowedMimeTypes: allMime,
   });
@@ -90,8 +93,5 @@ export async function uploadCustomerFile(
   });
   if (uploadErr) return { ok: false, error: uploadErr.message };
 
-  const { data } = admin.storage.from(BUCKET).getPublicUrl(path);
-  if (!data?.publicUrl) return { ok: false, error: "Could not generate public URL." };
-
-  return { ok: true, url: data.publicUrl, path };
+  return { ok: true, path };
 }

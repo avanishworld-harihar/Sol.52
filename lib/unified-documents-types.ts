@@ -25,10 +25,13 @@ export type UnifiedDocumentRow = {
   link_role: string | null;
   source: UnifiedDocumentSource;
   notes?: string | null;
+  verified_at?: string | null;
 };
 
 export type UnifiedDocumentsQuery = {
   q?: string;
+  workflowOrder?: boolean;
+  hubCategory?: import("./project-document-types").ProjectDocumentCategory;
   types?: DocumentCategoryDb[];
   projectId?: string | "none" | null;
   owner?: UnifiedDocumentOwner | null;
@@ -42,6 +45,7 @@ export type UnifiedDocumentsResult = {
   items: UnifiedDocumentRow[];
   next_cursor: string | null;
   total_in_page: number;
+  counts: Record<string, number>;
   facets: {
     projects: { id: string; label: string }[];
   };

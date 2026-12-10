@@ -121,7 +121,9 @@ async function apiRequest<T>(
 export interface ProjectListItem {
   id: string;
   lead_id: string | null;
+  design_customer_id?: string | null;
   organization_id: string | null;
+  accepted_order?: { proposal_id: string; site: string | null; capacity: string | null; amount_inr: number | null; design: { projectId: string; panelLayoutId: string; version: number } | null } | null;
   assigned_to_user_id: string | null;
   official_name: string | null;
   current_stage: string;
@@ -348,6 +350,7 @@ export interface ProjectDocument {
   size_bytes: number;
   uploaded_by_id: string | null;
   notes: string | null;
+  verified_at?: string | null;
   linked_entity_type: string | null;
   linked_entity_id: string | null;
   archived_at: string | null;
@@ -399,9 +402,8 @@ export async function fetchProjectList(
 
 export async function fetchProjectListPage(url: string): Promise<ProjectListPage> {
   const res = await apiRequest<ProjectListPage>(url);
-  return res.ok && res.data
-    ? res.data
-    : { items: [], total: 0, totalPages: 1, page: 1 };
+  if (!res.ok || !res.data) throw new Error(res.error ?? "Could not load projects");
+  return res.data;
 }
 
 export async function fetchProjectDetail(url: string): Promise<ProjectListItem | null> {
@@ -448,14 +450,16 @@ export async function fetchProjectComments(url: string): Promise<ProjectComment[
 
 export async function fetchProjectDocuments(url: string): Promise<ProjectDocument[]> {
   const res = await apiRequest<ProjectDocument[]>(url);
-  return res.ok ? (res.data ?? []) : [];
+  if (!res.ok || !res.data) throw new Error(res.error ?? "Could not load documents");
+  return res.data;
 }
 
 export async function fetchProjectDocumentsSummary(
   url: string
 ): Promise<ProjectDocumentSummary | null> {
   const res = await apiRequest<ProjectDocumentSummary>(url);
-  return res.ok ? (res.data ?? null) : null;
+  if (!res.ok || !res.data) throw new Error(res.error ?? "Could not load file counts");
+  return res.data;
 }
 
 export async function fetchNotificationsUnreadCount(): Promise<number> {
@@ -479,12 +483,14 @@ export async function advanceProjectStage(
 
 export async function completeProject(
   projectId: string,
-  payload: { completionDate: string; note?: string | null }
+  payload: { completionDate: string; note?: string | null; testingConfirmed: boolean; exceptionReason?: string }
 ): Promise<ApiResponse<ProjectListItem>> {
   return apiRequest<ProjectListItem>(`/api/projects/${projectId}/complete`, {
     method: "POST",
     body: JSON.stringify({
       completion_date: payload.completionDate,
+      testing_confirmed: payload.testingConfirmed,
+      exception_reason: payload.exceptionReason?.trim() || undefined,
       note: payload.note?.trim() || null,
     }),
   });

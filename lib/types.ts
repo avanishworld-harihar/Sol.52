@@ -19,6 +19,7 @@ export type CustomerLead = {
   city: string;
   discom: string;
   monthly_bill: number;
+  monthly_bill_known?: boolean;
   status: string;
   phone?: string | null;
   /** CRM v2 — origin channel. Undefined means legacy row (treat as 'manual'). */

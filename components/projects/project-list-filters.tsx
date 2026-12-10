@@ -1,6 +1,5 @@
 "use client";
 
-import { FloatingLabelInput } from "@/components/ui/floating-label-input";
 import { HEALTH_LABELS, type ProjectHealth } from "@/lib/project-health";
 import { PROJECT_STAGE_ORDER, STAGE_LABELS } from "@/lib/project-stages";
 import type { ProjectListFilters, ProjectSortKey } from "@/lib/project-list-utils";
@@ -33,7 +32,7 @@ function FilterSelect({
   return (
     <div className="min-w-0">
       <label className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-300">{label}</label>
-      <select value={value} onChange={onChange} className={cn("ss-select w-full min-w-0", className)}>
+      <select aria-label={label} value={value} onChange={onChange} className={cn("ss-select w-full min-w-0", className)}>
         {children}
       </select>
     </div>
@@ -41,12 +40,14 @@ function FilterSelect({
 }
 
 export function ProjectListFiltersBar({
+  activeView,
   filters,
   onChange,
   totalCount,
   filteredCount,
   className,
 }: {
+  activeView: boolean;
   filters: ProjectListFilters;
   onChange: (patch: Partial<ProjectListFilters>) => void;
   totalCount: number;
@@ -58,8 +59,21 @@ export function ProjectListFiltersBar({
   const inputClass =
     "h-9 rounded-lg border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-800 focus:border-teal-500 focus:ring-teal-200/70 dark:border-white/10 dark:bg-[#0c1017] dark:text-slate-100 sm:h-11 sm:rounded-xl sm:px-4 sm:text-sm";
 
-  const searchClass =
-    "h-8 rounded-lg border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-800 focus:border-teal-500 focus:ring-teal-200/70 dark:border-white/10 dark:bg-[#0c1017] dark:text-slate-100 sm:h-11 sm:rounded-xl sm:px-4 sm:text-sm";
+  const searchField = (
+    <form role="search" className="relative" onSubmit={event => {
+      event.preventDefault();
+      const value = new FormData(event.currentTarget).get("q");
+      onChange({ search: String(value ?? "").trim(), page: 1 });
+    }}>
+      <input key={filters.search} name="q" type="search" defaultValue={filters.search}
+        aria-label="Search projects" placeholder="Search projects"
+        onChange={event => { if (!event.target.value && filters.search) onChange({ search: "", page: 1 }); }}
+        className="ss-input w-full rounded-xl py-2 pl-3 pr-12 text-sm" />
+      <button type="submit" aria-label="Search projects" className="absolute inset-y-0 right-0 grid w-11 place-items-center">
+        <Search className="h-4 w-4" aria-hidden />
+      </button>
+    </form>
+  );
 
   const advancedActive = useMemo(
     () =>
@@ -173,17 +187,8 @@ export function ProjectListFiltersBar({
     >
       {/* Mobile: search + collapsible filters */}
       <div className="space-y-1 sm:hidden">
-        {quickViewRail}
-        <div className="relative min-w-0">
-          <Search className="pointer-events-none absolute left-2 top-1/2 z-10 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <FloatingLabelInput
-            label="Search projects"
-            value={filters.search}
-            onChange={(e) => onChange({ search: e.target.value, page: 1 })}
-            className={cn(searchClass, "pl-7")}
-            containerClassName="my-0"
-          />
-        </div>
+        {activeView && quickViewRail}
+        {searchField}
 
         <button
           type="button"
@@ -221,17 +226,8 @@ export function ProjectListFiltersBar({
 
       {/* Desktop / tablet: search on top, filters in one row below */}
       <div className="hidden space-y-3 sm:block">
-        {quickViewRail}
-        <div className="relative min-w-0 w-full">
-          <Search className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <FloatingLabelInput
-            label="Search projects"
-            value={filters.search}
-            onChange={(e) => onChange({ search: e.target.value, page: 1 })}
-            className={cn(inputClass, "pl-9")}
-            containerClassName="my-0"
-          />
-        </div>
+        {activeView && quickViewRail}
+        {searchField}
         {advancedFilters}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-500 dark:border-white/10 dark:text-slate-400">

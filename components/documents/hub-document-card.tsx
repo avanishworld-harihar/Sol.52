@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { DocumentMoveCategoryMenu } from "@/components/documents/document-move-category-menu";
+import { useToast } from "@/components/ui/toast-center";
 import { DocumentThumbnail } from "@/components/documents/document-thumbnail";
 import { HUB_OWNER_LABELS } from "@/lib/documents-hub-ui-categories";
 import type { DocumentOwner } from "@/lib/document-category-registry";
@@ -58,27 +58,32 @@ export function HubDocumentCard({
   deleteLabel = "Remove document",
   footer,
 }: HubDocumentCardProps) {
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const ownerLabel = owner ? HUB_OWNER_LABELS[owner] ?? owner : null;
 
   async function handleDelete() {
     if (!onDelete) return;
-    if (!window.confirm(`Remove "${filename}"?`)) return;
+    const scope = owner === "customer" ? " from the customer and linked projects" : "";
+    if (!window.confirm(`Remove "${filename}"${scope}?`)) return;
     setBusy(true);
     try {
       await onDelete();
+    } catch (error) {
+      toast.error("Could not remove file", error instanceof Error ? error.message : "Try again");
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <DocumentMoveCategoryMenu documentId={id} filename={filename} className="h-full">
+    <div data-document-id={id} className="h-full">
       <article className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white dark:border-white/10 dark:bg-[#0c1017]">
         <DocumentThumbnail
           filename={filename}
           mimeType={mimeType}
           downloadUrl={downloadUrl}
+          heightClass={mimeType?.startsWith("image/") ? "h-28 sm:h-36" : "h-16 sm:h-20"}
         />
         <div className="flex flex-1 flex-col gap-2 p-3">
           <div>
@@ -128,6 +133,6 @@ export function HubDocumentCard({
           {footer}
         </div>
       </article>
-    </DocumentMoveCategoryMenu>
+    </div>
   );
 }

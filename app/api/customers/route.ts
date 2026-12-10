@@ -89,9 +89,9 @@ async function decorateCustomerRows(raw: Record<string, unknown>[]): Promise<Cus
 
 const customerSchema = z.object({
   name: z.string().min(2),
-  city: z.string().min(2),
-  discom: z.string().min(2),
-  monthly_bill: z.number().nonnegative(),
+  city: z.string().trim().max(200).optional(),
+  discom: z.string().trim().max(200).optional(),
+  monthly_bill: z.number().nonnegative().nullable().optional(),
   status: z.string().optional(),
   phone: z.string().optional(),
   state: z.string().optional(),

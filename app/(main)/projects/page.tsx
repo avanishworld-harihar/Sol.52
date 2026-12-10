@@ -11,7 +11,6 @@ import { ProjectListTable } from "@/components/projects/project-list-table";
 import { ProjectOpsDashboard } from "@/components/projects/ops/project-ops-dashboard";
 import { ProjectOpsMobileStrip } from "@/components/projects/ops/project-ops-mobile-strip";
 import { OutstandingCollectionsSheet } from "@/components/money/outstanding-collections-sheet";
-import { WorkflowLifecycleStrip } from "@/components/workflow-lifecycle-strip";
 import { FloatingLabelInput, FloatingLabelSelect } from "@/components/ui/floating-label-input";
 import { HelpHint } from "@/components/ui/help-hint";
 import { Card, CardContent } from "@/components/ui/card";
@@ -268,6 +267,8 @@ function ProjectsBoard() {
     if (next === "active") params.delete("view");
     else params.set("view", next);
     params.delete("page");
+    params.delete("health");
+    params.delete("stage");
     const qs = params.toString();
     router.replace(qs ? `/projects?${qs}` : "/projects", { scroll: false });
   }
@@ -450,8 +451,6 @@ function ProjectsBoard() {
             eyebrow={t("projects_opsModuleTag")}
             title={t("projects_opsPipelineTitle")}
             subtitle={t("projects_opsPipelineSub")}
-            subtitleDetail={t("projects_opsPipelineSub_detail")}
-            footer={<WorkflowLifecycleStrip surface="projects" />}
           />
         </WorkspaceStaggerItem>
 
@@ -494,7 +493,7 @@ function ProjectsBoard() {
                   type="button"
                   onClick={() => setView(tab.id)}
                   className={cn(
-                    "workspace-filter-pill min-w-0 flex-1 justify-center max-sm:flex-col max-sm:gap-0 max-sm:px-0.5 max-sm:py-1 max-sm:text-[8px] sm:min-w-fit sm:flex-row sm:gap-1.5 sm:py-2 sm:text-sm",
+                    "workspace-filter-pill min-w-0 flex-1 justify-center min-h-11 max-sm:flex-col max-sm:gap-0 max-sm:px-0.5 max-sm:py-1 max-sm:text-xs sm:min-w-fit sm:flex-row sm:gap-1.5 sm:py-2 sm:text-sm",
                     isActive ? "workspace-filter-pill--active" : "workspace-filter-pill--idle"
                   )}
                 >
@@ -529,6 +528,7 @@ function ProjectsBoard() {
         )}
 
         <ProjectListFiltersBar
+          activeView={view === "active"}
           filters={filters}
           onChange={updateFilters}
           totalCount={viewCounts?.[view] ?? data?.total ?? 0}
@@ -587,7 +587,7 @@ function ProjectsBoard() {
               onEdit={openProjectCardEdit}
               onDelete={appSession?.gates.orgRole === "company_admin" ? setDeleteProjectTarget : undefined}
             />
-            <div className="page-lite-item space-y-1.5 max-sm:space-y-1 lg:hidden sm:space-y-3">
+            <div className="page-lite-item grid grid-cols-1 gap-3 md:grid-cols-2 xl:hidden">
               {listRows.map((project) => (
                 <ProjectListCard
                   key={project.id}

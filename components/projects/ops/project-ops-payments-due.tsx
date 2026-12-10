@@ -41,7 +41,7 @@ export function ProjectOpsPaymentsDue({
 
       {rows.length === 0 ? (
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          No upcoming milestone dates with outstanding balance.
+          No upcoming unpaid milestones on this page.
         </p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">

@@ -16,20 +16,35 @@ import type {
   UnifiedProjectDocumentsSummary,
 } from "@/lib/unified-documents-types";
 
+import { PROJECT_DOCUMENT_CATEGORIES, unifiedRowHubCategory, countByHubCategoryFromUnifiedRows } from "@/lib/documents-hub-ui-categories";
+
+type StoredDocument = UnifiedDocumentRow & { resolveUrl: () => Promise<string | null> };
+
+async function loadDocumentLinks(rows: StoredDocument[], withUrls = true): Promise<UnifiedDocumentRow[]> {
+  const result: UnifiedDocumentRow[] = [];
+  for (let start = 0; start < rows.length; start += 12) {
+    const batch = rows.slice(start, start + 12);
+    result.push(...await Promise.all(batch.map(async ({ resolveUrl, ...row }) => ({
+      ...row, download_url: withUrls ? await resolveUrl() : null,
+    }))));
+  }
+  return result;
+}
+
 function db() {
   return createSupabaseAdmin();
 }
 
-function encodeCursor(uploadedAt: string, id: string): string {
-  return Buffer.from(`${uploadedAt}|${id}`, "utf8").toString("base64url");
+function encodeCursor(uploadedAt: string, id: string, rank: number): string {
+  return Buffer.from(`${uploadedAt}|${id}|${rank}`, "utf8").toString("base64url");
 }
 
-function decodeCursor(cursor: string): { uploadedAt: string; id: string } | null {
+function decodeCursor(cursor: string): { uploadedAt: string; id: string; rank: number } | null {
   try {
     const raw = Buffer.from(cursor, "base64url").toString("utf8");
-    const [uploadedAt, id] = raw.split("|");
+    const [uploadedAt, id, rank] = raw.split("|");
     if (!uploadedAt || !id) return null;
-    return { uploadedAt, id };
+    return { uploadedAt, id, rank: Number(rank ?? 0) };
   } catch {
     return null;
   }
@@ -64,21 +79,26 @@ async function signedProjectPath(path: string): Promise<string | null> {
 }
 
 async function loadProjectLabels(
-  customerId: string
+  customerId: string,
+  orgId: string | null
 ): Promise<Map<string, string>> {
   const client = db();
   const map = new Map<string, string>();
   if (!client) return map;
-  const { data } = await client
+  let query = client
     .from("projects")
-    .select("id, official_name, customer_name, lead_id")
-    .eq("lead_id", customerId)
+    .select("id, official_name, customer_name, design_workspace_name, lead_id")
+    .or("lead_id.eq." + JSON.stringify(customerId) + ",design_customer_id.eq." + JSON.stringify(customerId))
     .is("archived_at", null)
     .order("created_at", { ascending: false })
     .limit(50);
+  if (orgId) query = query.eq("organization_id", orgId);
+  const { data, error } = await query;
+  if (error) throw new Error("Could not load linked projects.");
   for (const p of data ?? []) {
     const id = String(p.id);
     const label =
+      String(p.design_workspace_name ?? "").trim() ||
       String(p.official_name ?? "").trim() ||
       String(p.customer_name ?? "").trim() ||
       "Project";
@@ -90,7 +110,7 @@ async function loadProjectLabels(
 async function fetchNewCustomerAssets(
   customerId: string,
   orgId: string | null
-): Promise<UnifiedDocumentRow[]> {
+): Promise<StoredDocument[]> {
   const client = db();
   if (!client) return [];
   let query = client
@@ -105,27 +125,18 @@ async function fetchNewCustomerAssets(
   const { data, error } = await query;
   if (error) {
     if (error.code === "42P01" || /does not exist/i.test(error.message)) return [];
-    console.warn("[unified-documents] customer_assets:", error.message);
-    return [];
+    throw new Error("Could not load document records.");
   }
 
-  const rows: UnifiedDocumentRow[] = [];
+  const rows: StoredDocument[] = [];
   for (const r of data ?? []) {
     const category = String(r.category) as DocumentCategoryDb;
     const path = String(r.storage_path ?? "");
-    let downloadUrl: string | null = null;
-    if (path.startsWith("http")) {
-      downloadUrl = path;
-    } else if (path) {
-      const admin = db();
-      if (admin) {
-        const bucket = String(r.storage_bucket ?? "customer-files");
-        const { data: signed } = await admin.storage
-          .from(bucket)
-          .createSignedUrl(path, 3600);
-        downloadUrl = signed?.signedUrl ?? null;
-      }
-    }
+    const resolveUrl = async () => {
+      if (!path || path.startsWith("http")) return path || null;
+      const { data: signed } = await client.storage.from(String(r.storage_bucket ?? "customer-files")).createSignedUrl(path, 3600);
+      return signed?.signedUrl ?? null;
+    };
     rows.push({
       id: String(r.id),
       owner: "customer",
@@ -140,7 +151,8 @@ async function fetchNewCustomerAssets(
       proposal_id: null,
       proposal_revision: null,
       uploaded_at: String(r.created_at),
-      download_url: downloadUrl,
+      download_url: null,
+      resolveUrl,
       link_role: null,
       source: "customer_assets",
       notes: r.notes != null ? String(r.notes) : null,
@@ -152,18 +164,18 @@ async function fetchNewCustomerAssets(
 async function fetchProposalAssets(
   customerId: string,
   orgId: string | null
-): Promise<UnifiedDocumentRow[]> {
+): Promise<StoredDocument[]> {
   const assets = await listProposalAssetsByCustomer(customerId, orgId);
-  const rows: UnifiedDocumentRow[] = [];
+  const rows: StoredDocument[] = [];
 
   for (const r of assets) {
     const category = String(r.category) as DocumentCategoryDb;
     const path = String(r.storage_path ?? "");
-    let downloadUrl: string | null = null;
-    if (path) {
+    const resolveUrl = async () => {
+      if (!path) return null;
       const signed = await createProposalAssetSignedUrl(path);
-      downloadUrl = signed.ok ? signed.url : null;
-    }
+      return signed.ok ? signed.url : null;
+    };
     rows.push({
       id: String(r.id),
       owner: "proposal",
@@ -178,7 +190,8 @@ async function fetchProposalAssets(
       proposal_id: String(r.proposal_id),
       proposal_revision: Number(r.revision_number) || null,
       uploaded_at: String(r.created_at),
-      download_url: downloadUrl,
+      download_url: null,
+      resolveUrl,
       link_role: null,
       source: "proposal_assets",
     });
@@ -189,8 +202,9 @@ async function fetchProposalAssets(
 async function fetchNewProjectAssets(
   customerId: string,
   orgId: string | null,
-  projectLabels: Map<string, string>
-): Promise<UnifiedDocumentRow[]> {
+  projectLabels: Map<string, string>,
+  onlyProjectId?: string
+): Promise<StoredDocument[]> {
   const client = db();
   if (!client) return [];
   let query = client
@@ -202,18 +216,18 @@ async function fetchNewProjectAssets(
     .limit(500);
   if (orgId) query = query.eq("organization_id", orgId);
 
+  if (onlyProjectId) query = query.eq("project_id", onlyProjectId);
   const { data, error } = await query;
   if (error) {
     if (error.code === "42P01" || /does not exist/i.test(error.message)) return [];
-    console.warn("[unified-documents] project_assets:", error.message);
-    return [];
+    throw new Error("Could not load document records.");
   }
 
-  const rows: UnifiedDocumentRow[] = [];
+  const rows: StoredDocument[] = [];
   for (const r of data ?? []) {
     const category = String(r.category) as DocumentCategoryDb;
     const path = String(r.storage_path ?? "");
-    const downloadUrl = path ? await signedProjectPath(path) : null;
+    const resolveUrl = async () => path ? signedProjectPath(path) : null;
     const projectId = String(r.project_id);
     rows.push({
       id: String(r.id),
@@ -229,17 +243,20 @@ async function fetchNewProjectAssets(
       proposal_id: null,
       proposal_revision: null,
       uploaded_at: String(r.created_at),
-      download_url: downloadUrl,
+      download_url: null,
+      resolveUrl,
       link_role: null,
       source: "project_assets",
+      notes: r.notes != null ? String(r.notes) : null,
+      verified_at: r.verified_at ? String(r.verified_at) : null,
     });
   }
   return rows;
 }
 
-function dedupeRowsBySourceId(rows: UnifiedDocumentRow[]): UnifiedDocumentRow[] {
+function dedupeRowsBySourceId(rows: StoredDocument[]): StoredDocument[] {
   const seen = new Set<string>();
-  const out: UnifiedDocumentRow[] = [];
+  const out: StoredDocument[] = [];
   const sorted = [...rows].sort(
     (a, b) => new Date(b.uploaded_at).getTime() - new Date(a.uploaded_at).getTime()
   );
@@ -254,10 +271,11 @@ function dedupeRowsBySourceId(rows: UnifiedDocumentRow[]): UnifiedDocumentRow[] 
 
 export async function listUnifiedCustomerDocuments(
   customerId: string,
-  query: UnifiedDocumentsQuery = {}
+  query: UnifiedDocumentsQuery = {},
+  organizationId?: string | null
 ): Promise<UnifiedDocumentsResult> {
-  const orgId = await resolveDefaultOrgId();
-  const projectLabels = await loadProjectLabels(customerId);
+  const orgId = organizationId ?? await resolveDefaultOrgId();
+  const projectLabels = await loadProjectLabels(customerId, orgId);
 
   const [a, b, pa] = await Promise.all([
     fetchNewCustomerAssets(customerId, orgId),
@@ -267,8 +285,11 @@ export async function listUnifiedCustomerDocuments(
 
   let merged = dedupeRowsBySourceId([...a, ...b, ...pa]);
   merged = merged.filter((row) => matchesFilters(row, query));
+  const counts = countByHubCategoryFromUnifiedRows(merged);
+  if (query.hubCategory) merged = merged.filter(row => unifiedRowHubCategory(row) === query.hubCategory);
+  const rank = (row: UnifiedDocumentRow) => query.workflowOrder ? PROJECT_DOCUMENT_CATEGORIES.indexOf(unifiedRowHubCategory(row)) : 0;
   merged.sort(
-    (x, y) => new Date(y.uploaded_at).getTime() - new Date(x.uploaded_at).getTime()
+    (x, y) => rank(x) - rank(y) || new Date(y.uploaded_at).getTime() - new Date(x.uploaded_at).getTime() || y.id.localeCompare(x.id)
   );
 
   const cursor = query.cursor ? decodeCursor(query.cursor) : null;
@@ -276,6 +297,8 @@ export async function listUnifiedCustomerDocuments(
     const ct = new Date(cursor.uploadedAt).getTime();
     merged = merged.filter((row) => {
       const t = new Date(row.uploaded_at).getTime();
+      const categoryRank = rank(row);
+      if (categoryRank !== cursor.rank) return categoryRank > cursor.rank;
       return t < ct || (t === ct && row.id < cursor.id);
     });
   }
@@ -284,7 +307,7 @@ export async function listUnifiedCustomerDocuments(
   const page = merged.slice(0, limit);
   const next =
     merged.length > limit && page.length > 0
-      ? encodeCursor(page[page.length - 1]!.uploaded_at, page[page.length - 1]!.id)
+      ? encodeCursor(page[page.length - 1]!.uploaded_at, page[page.length - 1]!.id, rank(page[page.length - 1]!))
       : null;
 
   const facets = {
@@ -292,8 +315,9 @@ export async function listUnifiedCustomerDocuments(
   };
 
   return {
-    items: page,
+    items: await loadDocumentLinks(page),
     next_cursor: next,
+    counts,
     total_in_page: page.length,
     facets,
   };
@@ -332,7 +356,8 @@ function summarizeProjectDocuments(items: UnifiedDocumentRow[]): UnifiedProjectD
  */
 export async function listUnifiedProjectDocuments(
   projectId: string,
-  query: UnifiedProjectDocumentsQuery = {}
+  query: UnifiedProjectDocumentsQuery = {},
+  withUrls = true
 ): Promise<{ items: UnifiedDocumentRow[]; summary: UnifiedProjectDocumentsSummary }> {
   const client = db();
   if (!client) {
@@ -341,7 +366,7 @@ export async function listUnifiedProjectDocuments(
 
   const { data: project } = await client
     .from("projects")
-    .select("id, lead_id, official_name, customer_name")
+    .select("id, lead_id, design_customer_id, organization_id, official_name, customer_name, accepted_order")
     .eq("id", projectId)
     .maybeSingle();
 
@@ -349,24 +374,25 @@ export async function listUnifiedProjectDocuments(
     return { items: [], summary: { total: 0, by_category: {}, by_owner: {} } };
   }
 
-  const leadId = project.lead_id != null ? String(project.lead_id) : null;
-  const orgId = await resolveDefaultOrgId();
+  const leadId = project.lead_id ?? project.design_customer_id ?? null;
+  const orgId = project.organization_id ?? await resolveDefaultOrgId();
   const projectLabel =
     String(project.official_name ?? "").trim() ||
     String(project.customer_name ?? "").trim() ||
     "Project";
 
-  const rows: UnifiedDocumentRow[] = [];
+  const rows: StoredDocument[] = [];
 
   if (leadId) {
     const projectLabels = new Map([[projectId, projectLabel]]);
     const [customerRows, projectRows, proposalRows] = await Promise.all([
       fetchNewCustomerAssets(leadId, orgId),
-      fetchNewProjectAssets(leadId, orgId, projectLabels),
+      fetchNewProjectAssets(leadId, orgId, projectLabels, projectId),
       fetchProposalAssets(leadId, orgId),
     ]);
 
-    rows.push(...customerRows, ...proposalRows);
+    const acceptedProposalId = project.accepted_order?.proposal_id;
+    rows.push(...customerRows, ...proposalRows.filter(row => !acceptedProposalId || row.proposal_id === acceptedProposalId));
     rows.push(...projectRows.filter((r) => r.project_id === projectId));
   } else {
     const orgIdOnly = orgId;
@@ -378,11 +404,12 @@ export async function listUnifiedProjectDocuments(
       .order("created_at", { ascending: false })
       .limit(500);
     if (orgIdOnly) queryPa = queryPa.eq("organization_id", orgIdOnly);
-    const { data: pas } = await queryPa;
+    const { data: pas, error } = await queryPa;
+    if (error) throw new Error("Could not load project files.");
     for (const r of pas ?? []) {
       const category = String(r.category) as DocumentCategoryDb;
       const path = String(r.storage_path ?? "");
-      const downloadUrl = path ? await signedProjectPath(path) : null;
+      const resolveUrl = async () => path ? signedProjectPath(path) : null;
       rows.push({
         id: String(r.id),
         owner: "project",
@@ -397,9 +424,12 @@ export async function listUnifiedProjectDocuments(
         proposal_id: null,
         proposal_revision: null,
         uploaded_at: String(r.created_at),
-        download_url: downloadUrl,
+        download_url: null,
+        resolveUrl,
         link_role: null,
         source: "project_assets",
+        notes: r.notes != null ? String(r.notes) : null,
+        verified_at: r.verified_at ? String(r.verified_at) : null,
       });
     }
   }
@@ -409,12 +439,12 @@ export async function listUnifiedProjectDocuments(
     .filter((row) => matchesProjectQuery(row, query, projectId))
     .sort((a, b) => new Date(b.uploaded_at).getTime() - new Date(a.uploaded_at).getTime());
 
-  return { items: filtered, summary: summarizeProjectDocuments(filtered) };
+  return { items: await loadDocumentLinks(filtered, withUrls), summary: summarizeProjectDocuments(filtered) };
 }
 
 export async function getUnifiedProjectDocumentsSummary(
   projectId: string
 ): Promise<UnifiedProjectDocumentsSummary> {
-  const { summary } = await listUnifiedProjectDocuments(projectId);
+  const { summary } = await listUnifiedProjectDocuments(projectId, {}, false);
   return summary;
 }

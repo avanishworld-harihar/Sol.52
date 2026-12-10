@@ -2,6 +2,7 @@
  * Phase 2 — project_assets writes (server-only).
  */
 
+import { parseHubCategoryNotes } from "@/lib/documents-hub-ui-categories";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
 import { supabase } from "@/lib/supabase";
 import type { DocumentCategoryDb } from "@/lib/document-category-registry";
@@ -23,6 +24,8 @@ export type ProjectAssetRow = {
   size_bytes: number;
   uploaded_by_id: string | null;
   notes: string | null;
+  verified_at?: string | null;
+  verified_by_user_id?: string | null;
   archived_at: string | null;
   created_at: string;
 };
@@ -131,7 +134,7 @@ export function projectAssetToLegacyDocumentRow(
     id: asset.id,
     organization_id: asset.organization_id,
     project_id: asset.project_id,
-    doc_category: asset.category,
+    doc_category: parseHubCategoryNotes(asset.notes) ?? asset.category,
     stage_at_upload: stageAtUpload,
     storage_path: asset.storage_path,
     filename: asset.filename,
@@ -139,6 +142,8 @@ export function projectAssetToLegacyDocumentRow(
     size_bytes: asset.size_bytes,
     uploaded_by_id: asset.uploaded_by_id,
     notes: asset.notes,
+    verified_at: asset.verified_at ?? null,
+    verified_by_user_id: asset.verified_by_user_id ?? null,
     linked_entity_type: null,
     linked_entity_id: null,
     archived_at: asset.archived_at,

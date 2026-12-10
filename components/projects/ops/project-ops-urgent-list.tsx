@@ -41,7 +41,7 @@ export function ProjectOpsUrgentList({
 
       {rows.length === 0 ? (
         <p className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-950/20 dark:text-emerald-200">
-          No blocked or delayed projects — pipeline is on track.
+          No blocked or delayed projects on this page.
         </p>
       ) : (
         <ul className="divide-y divide-slate-100 dark:divide-white/[0.06]">

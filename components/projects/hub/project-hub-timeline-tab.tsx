@@ -311,7 +311,7 @@ export function ProjectHubTimelineTab({
 
   if (isLoading && !firstPage) {
     return (
-      <div id="project-hub-panel-timeline" role="tabpanel" aria-labelledby="project-hub-tab-timeline">
+      <div id="project-hub-panel-timeline" role="tabpanel" aria-labelledby="project-hub-tab-timeline-sub">
         <TimelineSkeleton />
       </div>
     );
@@ -322,7 +322,7 @@ export function ProjectHubTimelineTab({
       <Card
         id="project-hub-panel-timeline"
         role="tabpanel"
-        aria-labelledby="project-hub-tab-timeline"
+        aria-labelledby="project-hub-tab-timeline-sub"
         className="border-red-200/90 bg-red-50/90 dark:border-red-900/50 dark:bg-red-950/30"
       >
         <CardContent className="space-y-3 p-5">
@@ -341,7 +341,7 @@ export function ProjectHubTimelineTab({
     <div
       id="project-hub-panel-timeline"
       role="tabpanel"
-      aria-labelledby="project-hub-tab-timeline"
+      aria-labelledby="project-hub-tab-timeline-sub"
       className="space-y-4"
     >
       <Card className="page-lite-item border-slate-200/90 dark:border-white/10">

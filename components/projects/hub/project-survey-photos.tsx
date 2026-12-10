@@ -8,6 +8,7 @@ import {
   projectDocumentsKey,
   type ProjectDocument,
 } from "@/lib/project-api-client";
+import { useDocumentSync } from "@/hooks/use-document-sync";
 import { Camera } from "lucide-react";
 import { useMemo } from "react";
 import useSWR from "swr";
@@ -25,17 +26,20 @@ function latestByCategory(
 
 export function ProjectSurveyPhotosSection({
   projectId,
+  customerId,
   enabled,
 }: {
   projectId: string;
+  customerId: string | null;
   enabled: boolean;
 }) {
   const key = enabled ? projectDocumentsKey(projectId) : null;
-  const { data, isLoading, mutate } = useSWR(key, fetchProjectDocuments, {
+  const { data, error, isLoading, mutate } = useSWR(key, fetchProjectDocuments, {
     revalidateOnFocus: false,
     dedupingInterval: 5_000,
   });
 
+  const notify = useDocumentSync(enabled ? customerId : null, mutate);
   const byCategory = useMemo(() => {
     const docs = data ?? [];
     return {
@@ -56,7 +60,7 @@ export function ProjectSurveyPhotosSection({
         </CardTitle>
       </CardHeader>
       <CardContent className="grid gap-3 sm:grid-cols-3">
-        {isLoading && !data ? (
+        {error ? <button type="button" onClick={() => void mutate()}>Could not load survey photos. Retry</button> : isLoading && !data ? (
           <>
             <Skeleton className="h-36 rounded-xl" />
             <Skeleton className="h-36 rounded-xl" />
@@ -70,7 +74,7 @@ export function ProjectSurveyPhotosSection({
               docCategory={cat}
               compact
               existing={byCategory[cat]}
-              onUploaded={() => void mutate()}
+              onUploaded={() => { notify(); void mutate(); }}
             />
           ))
         )}

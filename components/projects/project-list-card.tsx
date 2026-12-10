@@ -37,7 +37,7 @@ function MetaCell({
         className
       )}
     >
-      <p className="text-[9px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+      <p className="text-[11px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
         {label}
       </p>
       <p className="mt-0.5 truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
@@ -56,10 +56,10 @@ function MetaInline({
 }) {
   return (
     <span className="inline-flex min-w-0 max-w-[50%] items-baseline gap-0.5">
-      <span className="shrink-0 text-[8px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+      <span className="shrink-0 text-[11px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
         {label}
       </span>
-      <span className="truncate text-[10px] font-semibold text-slate-800 dark:text-slate-100">
+      <span className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
         {value}
       </span>
     </span>
@@ -68,14 +68,14 @@ function MetaInline({
 
 function MetaDot() {
   return (
-    <span className="shrink-0 text-[10px] font-bold text-slate-300 dark:text-slate-600" aria-hidden>
+    <span className="shrink-0 text-xs font-bold text-slate-300 dark:text-slate-600" aria-hidden>
       ·
     </span>
   );
 }
 
 const actionBtnClass =
-  "inline-flex min-h-[28px] flex-1 items-center justify-center gap-1 rounded-md border border-slate-200 px-2 text-[10px] font-bold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:text-slate-200 max-sm:min-h-[28px] max-sm:py-1 sm:h-8 sm:flex-none sm:rounded-lg sm:px-3 sm:text-[11px]";
+  "inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-md border border-slate-200 px-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:text-slate-200 py-1 sm:flex-none sm:rounded-lg sm:px-3 sm:text-[11px]";
 
 export function ProjectListCard({
   project,
@@ -113,14 +113,14 @@ export function ProjectListCard({
       aria-label={`Open ${name} project`}
       onClick={() => router.push(`/projects/${encodeURIComponent(project.id)}`)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
           e.preventDefault();
           router.push(`/projects/${encodeURIComponent(project.id)}`);
         }
       }}
       className={cn(
         "rounded-lg border border-slate-200 bg-white shadow-sm transition hover:border-teal-200/80 hover:shadow-md dark:border-white/10 dark:bg-[#0c1017] dark:hover:border-teal-500/30",
-        "max-sm:p-2 sm:rounded-xl sm:p-4",
+        "p-3 sm:rounded-xl sm:p-4",
         className
       )}
     >
@@ -138,7 +138,7 @@ export function ProjectListCard({
                   <a
                     href={`tel:${project.lead_phone.replace(/\s/g, "")}`}
                     onClick={(e) => e.stopPropagation()}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 text-indigo-600 dark:border-white/15 dark:text-indigo-300 sm:h-8 sm:w-8"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-slate-200 text-indigo-600 dark:border-white/15 dark:text-indigo-300"
                     aria-label={`Call ${name}`}
                   >
                     <Phone className="h-3.5 w-3.5" />
@@ -148,7 +148,7 @@ export function ProjectListCard({
                     target="_blank"
                     rel="noreferrer"
                     onClick={(e) => e.stopPropagation()}
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-950/20 dark:text-emerald-300 sm:h-8 sm:w-8"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-md border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-950/20 dark:text-emerald-300"
                     aria-label={`WhatsApp ${name}`}
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
@@ -163,7 +163,7 @@ export function ProjectListCard({
                   })}
                   onClick={(e) => e.stopPropagation()}
                   onKeyDown={(e) => e.stopPropagation()}
-                  className="inline-flex h-7 min-w-[28px] items-center justify-center rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/5 sm:h-8 sm:px-2"
+                  className="inline-flex h-11 min-w-11 items-center justify-center rounded-md border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/5 sm:px-2"
                   title={t("projects_resumeProposal")}
                   aria-label={t("projects_resumeProposal")}
                 >
@@ -184,7 +184,7 @@ export function ProjectListCard({
 
           <div className="mt-0.5 flex flex-wrap items-center gap-1 sm:mt-1.5 sm:gap-1.5">
             {project.project_code ? (
-              <span className="shrink-0 rounded bg-slate-100 px-1 py-px font-mono text-[9px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300 sm:rounded-md sm:px-1.5 sm:text-[10px]">
+              <span className="shrink-0 rounded bg-slate-100 px-1 py-px font-mono text-[11px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300 sm:rounded-md sm:px-1.5 sm:text-xs">
                 {project.project_code}
               </span>
             ) : null}
@@ -193,22 +193,22 @@ export function ProjectListCard({
           </div>
 
           {locationLine ? (
-            <p className="mt-0.5 truncate text-[10px] font-medium text-slate-500 dark:text-slate-400 sm:mt-1 sm:text-[11px]">
+            <p className="mt-0.5 truncate text-xs font-medium text-slate-500 dark:text-slate-400 sm:mt-1 sm:text-[11px]">
               {locationLine}
             </p>
           ) : null}
           {view === "completed" && project.actual_completion ? (
-            <p className="mt-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 sm:text-xs">
+            <p className="mt-1 text-xs font-bold text-emerald-700 dark:text-emerald-300 sm:text-xs">
               Completed {new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(new Date(`${project.actual_completion}T00:00:00`))}
             </p>
           ) : null}
           {project.next_action?.trim() ? (
-            <p className="mt-1 truncate text-[10px] font-semibold text-slate-600 dark:text-slate-300 sm:text-xs">
+            <p className="mt-1 truncate text-xs font-semibold text-slate-600 dark:text-slate-300 sm:text-xs">
               Next: {project.next_action}
             </p>
           ) : null}
           {intelligence.priority !== "normal" ? (
-            <p className="mt-1 truncate text-[9px] font-bold text-amber-700 dark:text-amber-300 sm:text-[11px]" title={intelligence.reasons.join(" · ")}>
+            <p className="mt-1 truncate text-[11px] font-bold text-amber-700 dark:text-amber-300 sm:text-[11px]" title={intelligence.reasons.join(" · ")}>
               {intelligence.headline}: {intelligence.reasons[0]}
             </p>
           ) : null}
@@ -233,7 +233,7 @@ export function ProjectListCard({
       </div>
 
       {/* Desktop: grid cells */}
-      <div className="mt-3 hidden grid-cols-4 gap-2 sm:grid">
+      <div className="mt-3 hidden grid-cols-2 gap-2 sm:grid">
         <MetaCell label="Value" value={formatInrCompact(project.contract_amount_inr)} />
         <MetaCell
           label="Pending"

@@ -87,8 +87,10 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
       );
     }
 
+    if (nextStage === "completed") return NextResponse.json({ ok: false, error: "Use Review commissioning to complete this project." }, { status: 409 });
+
     if (!parsed.force) {
-      const { data: blockers } = await client
+      const { data: blockers, error: blockersError } = await client
         .from("project_tasks")
         .select("id, title")
         .eq("project_id", id)
@@ -96,6 +98,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
         .eq("is_blocking", true)
         .neq("status", "done")
         .limit(10);
+      if (blockersError) return NextResponse.json({ ok: false, error: "Could not verify project tasks." }, { status: 503 });
       if (blockers?.length) {
         return NextResponse.json(
           { ok: false, error: `Complete blocking tasks first: ${blockers.map((task) => task.title).join(", ")}`, data: { blockers } },
@@ -113,11 +116,6 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
       next_action: STAGE_DEFAULT_NEXT_ACTION[nextStage],
       install_progress: STAGE_DEFAULT_PROGRESS[nextStage],
     };
-
-    // Auto-stamp actual_completion when completing
-    if (nextStage === "completed" && !current.actual_completion) {
-      updatePayload.actual_completion = now.split("T")[0];
-    }
 
     const { data, error } = await client
       .from("projects")

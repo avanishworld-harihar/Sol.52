@@ -25,7 +25,6 @@ import {
   UserRoundCheck,
   Zap,
   FolderKanban,
-  FolderOpen,
   MapPinned,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -150,9 +149,9 @@ const MILESTONE_META: Record<string, { icon: typeof Clock3; label: string; cls: 
 const PIPELINE_STEPS: { key: LeadStatusKey; label: string }[] = [
   { key: "new", label: "New" },
   { key: "contacted", label: "Contacted" },
-  { key: "proposal-sent", label: "Proposal Sent" },
   { key: "site-survey", label: "Site Survey" },
   { key: "design", label: "Design" },
+  { key: "proposal-sent", label: "Proposal Sent" },
   { key: "won", label: "Won" },
 ];
 
@@ -211,7 +210,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const quickQuoteLabels = useMemo(() => quickQuoteLabelsFromT(t), [t]);
 
   /* ------ fetch lead ------ */
-  const { data: leadData, mutate: mutateLead } = useSWR<CustomerLead>(
+  const { data: leadData, error: leadError, mutate: mutateLead } = useSWR<CustomerLead & { linked_project?: { id: string; archived_at: string | null } | null }>(
     `/api/customers/${leadId}`,
     () => fetchJson<CustomerLead>(`/api/customers/${leadId}`)
   );
@@ -254,6 +253,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
   const [savingCall, setSavingCall] = useState(false);
 
   /* ------ Follow-up / callback state ------ */
+  const [documentsOpen, setDocumentsOpen] = useState(false);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [designStudioOpening, setDesignStudioOpening] = useState(false);
 
@@ -300,6 +300,34 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
     }
   }
 
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [selectedOrderId, setSelectedOrderId] = useState("");
+  const orderOptions = useSWR(
+    orderOpen ? `/api/customers/${leadId}?order_options=1` : null,
+    fetchJson<Array<{ id: string; site: string | null; kw: number; generatedAt: string; pricingSnapshotId: string | null; version: number | null; designVersion: number | null; amount: number | null }>>
+  );
+  const selectedOrder = orderOptions.data?.find(order => order.id === selectedOrderId);
+
+  async function acceptOrder() {
+    if (!selectedOrder || statusChanging) return;
+    setStatusChanging(true);
+    try {
+      const response = await fetch("/api/proposals/" + selectedOrder.id, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ proposal_status: "approved", expected_pricing_snapshot_id: selectedOrder.pricingSnapshotId }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.projectId) throw new Error(result.error ?? "Order confirmation failed.");
+      setOrderOpen(false);
+      void mutateLead();
+      router.push("/projects/" + encodeURIComponent(result.projectId));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Order confirmation failed.");
+    } finally {
+      setStatusChanging(false);
+    }
+  }
+
   /* ------ stage change ------ */
   const [statusChanging, setStatusChanging] = useState(false);
   async function handleStageChange(next: LeadStatusKey) {
@@ -317,7 +345,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
       if (saved !== next) {
         throw new Error(`Server kept status as ${saved}`);
       }
-      await mutateLead({ ...(j.data as CustomerLead), status: saved }, { revalidate: false });
+      await mutateLead({ ...(j.data as CustomerLead), status: saved }, { revalidate: saved === "won" });
       await globalMutate(`/api/customers/${leadId}/timeline`);
       toast.success("Stage updated");
     } catch (e) {
@@ -384,6 +412,13 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
     }, {});
   }, [timeline]);
 
+  if (!lead && leadError) {
+    return <div role="alert" className="space-y-3 p-5">
+      <p>Could not load this customer.</p>
+      <Button variant="outline" onClick={() => void mutateLead()}>Retry</Button>
+      <Link className="ml-3 text-sm underline" href="/customers">All customers</Link>
+    </div>;
+  }
   if (!lead) {
     return (
       <div className="flex h-48 items-center justify-center">
@@ -401,7 +436,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
       <div className="flex items-center gap-3">
         <button
           type="button"
-          onClick={() => router.back()}
+          onClick={() => router.push("/customers")}
           className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 shadow-sm touch-manipulation hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
         >
           <ArrowLeft className="h-4 w-4" aria-hidden />
@@ -418,7 +453,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
       </div>
 
       {/* Mobile-first action dock — primary CRM actions stay one tap away. */}
-      <div className="sticky top-16 z-30 grid grid-cols-4 gap-2 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-[#0c1017]/95 sm:static sm:shadow-sm">
+      <div className="grid grid-cols-2 gap-2 min-[400px]:grid-cols-4 rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-lg backdrop-blur-xl dark:border-white/10 dark:bg-[#0c1017]/95 sm:static sm:shadow-sm">
         {lead.phone ? (
           <a
             href={`tel:${lead.phone}`}
@@ -515,7 +550,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
             <div className="flex items-center gap-2">
               <IndianRupee className="h-4 w-4 shrink-0 text-slate-400" aria-hidden />
               <span className="text-sm text-slate-700 dark:text-slate-300">
-                ₹{lead.monthly_bill.toLocaleString("en-IN")}/mo
+                {lead.monthly_bill_known === false ? "Monthly bill unknown" : "₹" + lead.monthly_bill.toLocaleString("en-IN") + "/mo"}
               </span>
             </div>
 
@@ -529,35 +564,38 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
             ) : null}
           </dl>
 
+          {lead.linked_project && (
+            <Link href={`/projects/${encodeURIComponent(lead.linked_project.id)}`} className="inline-flex rounded-lg bg-teal-700 px-3 py-2 text-sm font-semibold text-white">
+              {lead.linked_project.archived_at ? "View archived project" : "Open project"}
+            </Link>
+          )}
+
           {/* Pipeline stepper */}
           <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/10">
             <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Pipeline stage</p>
             <div className="flex items-center gap-1 overflow-x-auto scrollbar-none pb-1">
               {PIPELINE_STEPS.map((step, idx) => {
-                const done = idx < currentStepIdx;
                 const active = idx === currentStepIdx;
                 return (
                   <button
                     key={step.key}
                     type="button"
                     disabled={statusChanging}
-                    onClick={() => void handleStageChange(step.key)}
+                    onClick={() => step.key === "won" && !active ? setOrderOpen(true) : void handleStageChange(step.key)}
                     className={cn(
                       "flex shrink-0 flex-col items-center gap-1 rounded-xl px-2 py-1.5 text-[10px] font-bold uppercase touch-manipulation transition-colors min-w-[3.5rem]",
                       active
                         ? "bg-teal-600 text-white shadow"
-                        : done
-                          ? "bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300"
                           : "bg-slate-50 text-slate-500 hover:bg-slate-100 dark:bg-white/5 dark:text-slate-400"
                     )}
                   >
                     <span
                       className={cn(
                         "flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-black",
-                        active ? "bg-white/20" : done ? "bg-teal-200/60 text-teal-800" : "bg-slate-200/80 text-slate-600"
+                        active ? "bg-white/20" : "bg-slate-200/80 text-slate-600"
                       )}
                     >
-                      {done ? "✓" : idx + 1}
+                      {idx + 1}
                     </span>
                     {step.label}
                   </button>
@@ -567,6 +605,32 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
           </div>
         </div>
       </SectionCard>
+
+      <nav aria-label="Customer profile sections" className="flex flex-wrap items-center gap-2">
+        {[
+          ["customer-site-design", "Site & design"],
+          ["customer-documents", "Documents"],
+          ["customer-callbacks", "Callbacks"],
+          ["customer-activity", "Activity"],
+        ].map(([id, label]) => (
+          <a key={id} href={"#" + id} className="inline-flex min-h-11 items-center rounded-lg border bg-background px-3 text-sm font-semibold hover:border-teal-500"
+            onClick={() => {
+              if (id === "customer-activity") setTimelineOpen(true);
+              if (id === "customer-documents") {
+                const documents = document.getElementById(id);
+                if (documents instanceof HTMLDetailsElement) documents.open = true;
+              }
+            }}>{label}</a>
+        ))}
+      </nav>
+
+      {pendingReminders[0] && (
+        <a href="#customer-callbacks" className="block rounded-xl border border-teal-200 bg-teal-50/60 p-4 dark:border-teal-900 dark:bg-teal-950/25">
+          <p className="text-sm font-semibold text-teal-800 dark:text-teal-300">Next callback</p>
+          <p className="mt-1 font-semibold">{pendingReminders[0].title}</p>
+          <p className="text-sm text-muted-foreground">{formatCrmDateTime(pendingReminders[0].due_at)}</p>
+        </a>
+      )}
 
       <LeadFieldAssignmentCard leadId={leadId} />
 
@@ -582,8 +646,14 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         }}
       />
 
+      <details className="scroll-mt-24 rounded-2xl border bg-background p-4" id="customer-documents" onToggle={event => setDocumentsOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer text-sm font-bold">Customer &amp; project documents</summary>
+        <div className="mt-4">{documentsOpen && <CustomerDocumentsHub key={leadId} customerId={leadId} />}</div>
+      </details>
+
       {/* Design Studio — same engine as Project Hub; soft project until Won */}
       <SectionCard
+        id="customer-site-design"
         title="Site & Design"
         icon={MapPinned}
         action={
@@ -626,6 +696,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         <div className="min-w-0 space-y-4">
       {/* ── 2. Activity Timeline ── */}
       <SectionCard
+        id="customer-activity"
         title="Activity Timeline"
         icon={Clock3}
         open={timelineOpen}
@@ -677,9 +748,9 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
                               {ev.event_title || meta.label}
                             </p>
                             {ev.project_label ? (
-                              <p className="mt-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+                              <Link href={`/projects/${encodeURIComponent(ev.project_id)}`} className="mt-0.5 text-xs font-semibold text-indigo-700 underline dark:text-indigo-300">
                                 {ev.project_label}
-                              </p>
+                              </Link>
                             ) : null}
                             {ev.event_type === "stage_changed" && fromStage && toStage ? (
                               <p className="mt-0.5 text-[11px] text-slate-600">
@@ -876,10 +947,11 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
 
         </div>
 
-        <div className="min-w-0 space-y-4 lg:sticky lg:top-4">
+        <div className="min-w-0 space-y-4 xl:sticky xl:top-24">
 
       {/* ── 4. Smart callbacks ── */}
       <SectionCard
+        id="customer-callbacks"
         title="Smart callbacks"
         icon={AlarmClock}
         action={
@@ -950,11 +1022,36 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
       </SectionCard>
 
       {/* ── 5. Documents Hub ── */}
-      <SectionCard title="Documents" icon={FolderOpen}>
-        <CustomerDocumentsHub customerId={leadId} />
-      </SectionCard>
+
         </div>
       </div>
+
+      {orderOpen && <div className="fixed inset-0 z-[10060] grid items-end bg-slate-950/50 sm:place-items-center sm:p-4">
+        <section role="dialog" aria-modal="true" aria-labelledby="customer-order-title" className="max-h-[85dvh] w-full overflow-auto rounded-t-xl border bg-background p-5 sm:max-w-lg sm:rounded-xl">
+          <h2 id="customer-order-title" className="text-lg font-bold">Confirm customer order</h2>
+          {orderOptions.isLoading && <p role="status" className="mt-2 text-sm">Loading proposals…</p>}
+          {orderOptions.error && <Button variant="outline" onClick={() => void orderOptions.mutate()}>Retry loading proposals</Button>}
+          {!!orderOptions.data?.length && <label className="mt-3 block space-y-2 text-sm font-semibold">
+            <span>Accepted proposal</span>
+            <select className="ss-select min-h-11 w-full" value={selectedOrderId} onChange={event => setSelectedOrderId(event.target.value)}>
+              <option value="">Choose the accepted proposal</option>
+              {orderOptions.data.map(order => <option key={order.id} value={order.id}>{order.site || "Site on proposal"} · {order.kw} kW · {formatCrmDateTime(order.generatedAt)}</option>)}
+            </select>
+          </label>}
+          {selectedOrder && <div className="mt-3 rounded-lg border p-3 text-sm">
+            <p>{selectedOrder.site || "Site on proposal"} · {selectedOrder.kw} kW</p>
+            <p>{selectedOrder.version ? "Pricing revision " + selectedOrder.version : "Current proposal pricing"}{selectedOrder.designVersion ? " · Design revision " + selectedOrder.designVersion : ""}</p>
+            <p>{selectedOrder.amount == null ? "Amount unavailable" : "₹" + selectedOrder.amount.toLocaleString("en-IN")}</p>
+          </div>}
+          {orderOptions.data?.length === 0 && <p className="mt-2 text-sm">No issued proposal is linked. You can record an offline order and add the contract details in Projects.</p>}
+          <div className="mt-4 flex flex-wrap justify-end gap-2">
+            <Button variant="outline" disabled={statusChanging} onClick={() => setOrderOpen(false)}>Cancel</Button>
+            {orderOptions.data?.length === 0
+              ? <Button disabled={statusChanging} onClick={async () => { await handleStageChange("won"); setOrderOpen(false); }}>Record offline order</Button>
+              : <Button disabled={!selectedOrder || statusChanging} onClick={() => void acceptOrder()}>Confirm order</Button>}
+          </div>
+        </section>
+      </div>}
 
       <ScheduleCallbackSheet
         open={scheduleOpen}

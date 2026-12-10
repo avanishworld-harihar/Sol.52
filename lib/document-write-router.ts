@@ -3,7 +3,7 @@
  * Legacy tables customer_files / project_documents are not read or written at runtime.
  */
 
-import { uploadCustomerFile, type CustomerFileType } from "@/lib/customer-file-upload";
+import { PRIVATE_CUSTOMER_FILES_BUCKET, uploadCustomerFile, type CustomerFileType } from "@/lib/customer-file-upload";
 import {
   buildProjectDocumentStoragePath,
   uploadProjectDocumentFile,
@@ -43,6 +43,7 @@ export async function writeCustomerFileUpload(input: {
   fileBuffer: Buffer;
   mimeType: string;
   fileType: CustomerFileType;
+  notes?: string;
   fileName: string;
 }): Promise<CustomerUploadResult> {
   const orgId = input.organizationId ?? await resolveDefaultOrgId();
@@ -64,8 +65,9 @@ export async function writeCustomerFileUpload(input: {
     organizationId: orgId,
     customerId: input.leadId,
     category,
+    notes: input.notes,
     storagePath: uploaded.path,
-    publicUrl: uploaded.url ?? null,
+    storageBucket: PRIVATE_CUSTOMER_FILES_BUCKET,
     filename: input.fileName.slice(0, 255) || "upload",
     mimeType: input.mimeType,
     sizeBytes: input.fileBuffer.length,
@@ -86,25 +88,6 @@ export async function writeCustomerFileUpload(input: {
   };
 }
 
-async function findFirstActiveProjectForCustomer(
-  customerId: string,
-  organizationId: string
-): Promise<{ id: string; current_stage: string } | null> {
-  const client = db();
-  if (!client) return null;
-  const { data } = await client
-    .from("projects")
-    .select("id, current_stage")
-    .eq("lead_id", customerId)
-    .eq("organization_id", organizationId)
-    .is("archived_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (!data?.id) return null;
-  return { id: String(data.id), current_stage: String(data.current_stage ?? "survey") };
-}
-
 /**
  * Customer Documents Hub — upload by project doc_category (same registry as Project Hub).
  */
@@ -119,26 +102,26 @@ export async function writeCustomerHubCategoryUpload(input: {
   const orgId = input.organizationId ?? await resolveDefaultOrgId();
   if (!orgId) return { ok: false, error: "organization_not_configured" };
 
-  const project = await findFirstActiveProjectForCustomer(input.leadId, orgId);
+  if (isCustomerOwnedProjectDocCategory(input.docCategory)) {
+    return writeCustomerOwnedHubCategoryUpload({ ...input, organizationId: orgId });
+  }
 
-  if (project) {
+  const client = db();
+  if (!client) return { ok: false, error: "database_unavailable" };
+  const { data: projects, error } = await client.from("projects")
+    .select("id, current_stage").eq("lead_id", input.leadId)
+    .eq("organization_id", orgId).is("archived_at", null).limit(2);
+  if (error) return { ok: false, error: "Could not verify the project for this file." };
+  if (projects.length > 1) return { ok: false, error: "Choose the project for this document." };
+  if (projects.length === 1) {
     return writeProjectDocumentUpload({
-      organizationId: orgId,
-      projectId: project.id,
-      customerId: input.leadId,
-      docCategory: input.docCategory,
-      stageAtUpload: project.current_stage,
-      fileBuffer: input.fileBuffer,
-      mimeType: input.mimeType,
-      fileName: input.fileName,
+      ...input, organizationId: orgId, projectId: String(projects[0].id),
+      customerId: input.leadId, stageAtUpload: String(projects[0].current_stage ?? "survey"),
     });
   }
 
-  if (isCustomerOwnedProjectDocCategory(input.docCategory)) {
-    return writeCustomerOwnedHubCategoryUpload(input);
-  }
-
-  const fallback = await writeCustomerFileUpload({
+  return writeCustomerFileUpload({
+    notes: formatHubCategoryNotes(input.docCategory),
     organizationId: orgId,
     leadId: input.leadId,
     fileBuffer: input.fileBuffer,
@@ -146,20 +129,10 @@ export async function writeCustomerHubCategoryUpload(input: {
     fileType: "document",
     fileName: input.fileName,
   });
-  if (!fallback.ok) return fallback;
-
-  const assetId = String(fallback.data.id ?? "");
-  const client = db();
-  if (client && assetId) {
-    await client
-      .from("customer_assets")
-      .update({ notes: formatHubCategoryNotes(input.docCategory) })
-      .eq("id", assetId);
-  }
-  return fallback;
 }
 
 async function writeCustomerOwnedHubCategoryUpload(input: {
+  organizationId: string;
   leadId: string;
   docCategory: ProjectDocumentCategory;
   fileBuffer: Buffer;
@@ -172,8 +145,7 @@ async function writeCustomerOwnedHubCategoryUpload(input: {
   const fileType: CustomerFileType =
     cat === "bill" ? "bill" : cat === "survey_media" ? "document" : "site_image";
 
-  const orgId = await resolveDefaultOrgId();
-  if (!orgId) return { ok: false, error: "organization_not_configured" };
+  const orgId = input.organizationId;
 
   const uploaded = await uploadCustomerFile(
     input.leadId,
@@ -191,7 +163,7 @@ async function writeCustomerOwnedHubCategoryUpload(input: {
     customerId: input.leadId,
     category: cat,
     storagePath: uploaded.path,
-    publicUrl: uploaded.url ?? null,
+    storageBucket: PRIVATE_CUSTOMER_FILES_BUCKET,
     filename: input.fileName.slice(0, 255) || "upload",
     mimeType: input.mimeType,
     sizeBytes: input.fileBuffer.length,
@@ -254,7 +226,7 @@ export async function writeProjectDocumentUpload(input: {
       customerId,
       category: cat,
       storagePath: uploaded.path,
-      publicUrl: uploaded.url ?? null,
+      storageBucket: PRIVATE_CUSTOMER_FILES_BUCKET,
       filename: input.fileName || "upload",
       mimeType: input.mimeType,
       sizeBytes: input.fileBuffer.length,
@@ -323,7 +295,7 @@ export async function writeProjectDocumentUpload(input: {
     mimeType: input.mimeType,
     sizeBytes: input.fileBuffer.length,
     uploadedById: input.uploadedById,
-    notes: input.notes,
+    notes: [formatHubCategoryNotes(input.docCategory), input.notes].filter(Boolean).join(" "),
   });
   if (!asset) return { ok: false, error: "project_asset_insert_failed" };
 
@@ -338,12 +310,15 @@ export async function listCustomerFilesForApi(leadId: string, organizationId?: s
   const orgId = organizationId ?? await resolveDefaultOrgId();
   const { listCustomerAssets } = await import("@/lib/customer-asset-store");
   const assets = await listCustomerAssets(leadId, orgId);
-  const assetRows = assets.map((a) =>
-    customerAssetToLegacyFileRow(
-      a,
-      a.category === "bill" ? "bill" : a.category === "survey_media" ? "document" : "site_image"
-    )
-  );
+  const client = db();
+  const assetRows = await Promise.all(assets.map(async a => {
+    const row = customerAssetToLegacyFileRow(
+      a, a.category === "bill" ? "bill" : a.category === "survey_media" ? "document" : "site_image"
+    );
+    if (!client || a.storage_path.startsWith("http")) return row;
+    const { data } = await client.storage.from(a.storage_bucket).createSignedUrl(a.storage_path, 900);
+    return { ...row, file_url: data?.signedUrl ?? null };
+  }));
 
   return assetRows.sort(
     (a, b) =>

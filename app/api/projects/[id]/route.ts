@@ -74,7 +74,7 @@ const patchSchema = z
     project_code: z.string().max(40).optional().nullable(),
     start_date: z.string().date().optional().nullable(),
     target_completion: z.string().date().optional().nullable(),
-    actual_completion: z.string().date().optional().nullable(),
+
     assigned_manager_id: z.string().uuid().optional().nullable(),
     assigned_tech_id: z.string().uuid().optional().nullable(),
     assigned_to_user_id: z.string().uuid().optional().nullable(),

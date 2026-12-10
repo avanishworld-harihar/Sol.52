@@ -3,7 +3,9 @@
  *
  * Query: q, types, project_id, owner, from, to, limit, cursor
  */
+import { isProjectDocumentCategory } from "@/lib/project-document-types";
 import { NextRequest, NextResponse } from "next/server";
+import { resolveOrgScope } from "@/lib/auth/org-scope";
 import { authorizeLeadFieldRequest } from "@/lib/auth/data-access";
 import { categoryIdToDb, type DocumentCategoryDb } from "@/lib/document-category-registry";
 import { listUnifiedCustomerDocuments } from "@/lib/unified-documents-store";
@@ -43,8 +45,12 @@ export async function GET(req: NextRequest, ctx: RouteCtx) {
     if (projectParam === "none") projectId = "none";
     else if (projectParam?.trim()) projectId = projectParam.trim();
 
+    const hubCategory = url.searchParams.get("hub_category") ?? "";
+    const scope = await resolveOrgScope(req);
     const result = await listUnifiedCustomerDocuments(customerId.trim(), {
       q: url.searchParams.get("q") ?? undefined,
+      workflowOrder: !!hubCategory,
+      hubCategory: isProjectDocumentCategory(hubCategory) ? hubCategory : undefined,
       types: parseTypes(url.searchParams.get("types")),
       projectId,
       owner,
@@ -52,7 +58,7 @@ export async function GET(req: NextRequest, ctx: RouteCtx) {
       to: url.searchParams.get("to") ?? undefined,
       limit: Number(url.searchParams.get("limit") ?? 40),
       cursor: url.searchParams.get("cursor") ?? undefined,
-    });
+    }, scope.organizationId);
 
     return NextResponse.json(
       { ok: true, data: result },

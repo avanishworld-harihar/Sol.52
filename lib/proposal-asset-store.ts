@@ -114,8 +114,7 @@ export async function listProposalAssetsByCustomer(
   const { data, error } = await query;
   if (error) {
     if (error.code === "42P01") return [];
-    console.warn("[proposal-asset-store] list:", error.message);
-    return [];
+    throw new Error("Could not load proposal documents.");
   }
   return (data ?? []) as ProposalAssetRow[];
 }

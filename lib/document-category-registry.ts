@@ -27,6 +27,7 @@ export const PROJECT_DOCUMENT_CATEGORY_IDS = [
   "SLD",
   "NET_METERING",
   "INSTALLATION_PHOTO",
+  "OTHER",
 ] as const;
 
 /** Reserved for Phase 3 — no table in Phase 1. */
@@ -56,6 +57,7 @@ export type DocumentCategoryDb =
   | "sld"
   | "net_metering"
   | "installation_photo"
+  | "other"
   | "proposal_pdf"
   | "proposal_revision";
 
@@ -72,6 +74,7 @@ const REGISTRY_TO_DB: Record<DocumentCategoryId, DocumentCategoryDb> = {
   SLD: "sld",
   NET_METERING: "net_metering",
   INSTALLATION_PHOTO: "installation_photo",
+  OTHER: "other",
   PROPOSAL_PDF: "proposal_pdf",
   PROPOSAL_REVISION: "proposal_revision",
 };
@@ -89,6 +92,7 @@ const DB_TO_REGISTRY: Record<DocumentCategoryDb, DocumentCategoryId> = {
   sld: "SLD",
   net_metering: "NET_METERING",
   installation_photo: "INSTALLATION_PHOTO",
+  other: "OTHER",
   proposal_pdf: "PROPOSAL_PDF",
   proposal_revision: "PROPOSAL_REVISION",
 };
@@ -106,6 +110,7 @@ const CATEGORY_OWNER: Record<DocumentCategoryDb, DocumentOwner> = {
   sld: "project",
   net_metering: "project",
   installation_photo: "project",
+  other: "project",
   proposal_pdf: "proposal",
   proposal_revision: "proposal",
 };
@@ -123,6 +128,7 @@ export const DOCUMENT_CATEGORY_LABELS: Record<DocumentCategoryId, string> = {
   SLD: "SLD",
   NET_METERING: "Net metering",
   INSTALLATION_PHOTO: "Installation photo",
+  OTHER: "Other document",
   PROPOSAL_PDF: "Proposal export (PPTX)",
   PROPOSAL_REVISION: "Proposal revision (PPTX)",
 };

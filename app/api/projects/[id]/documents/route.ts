@@ -163,7 +163,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
     const buffer = Buffer.from(await file.arrayBuffer());
     const mimeType = file.type || "application/octet-stream";
     const leadId =
-      ctxProject.project.lead_id != null ? String(ctxProject.project.lead_id) : null;
+      ctxProject.project.lead_id ?? ctxProject.project.design_customer_id ?? null;
 
     const written = await writeProjectDocumentUpload({
       organizationId: orgId,

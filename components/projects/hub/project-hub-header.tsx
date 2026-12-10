@@ -41,7 +41,7 @@ export function ProjectHubHeader({
   const name = projectDisplayName(project);
 
   const canAdvance =
-    isProjectStageId(project.current_stage) && getNextStage(project.current_stage) != null;
+    isProjectStageId(project.current_stage) && project.current_stage !== "net_metering" && getNextStage(project.current_stage) != null;
 
   const nmLabel =
     project.current_stage === "net_metering" && isNmSubstatus(project.nm_substatus)
@@ -88,7 +88,7 @@ export function ProjectHubHeader({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            {project.current_stage !== "completed" ? (
+            {project.current_stage === "net_metering" && project.record_type === "operational" && !project.archived_at ? (
               <Button
                 type="button"
                 size="sm"
@@ -97,8 +97,8 @@ export function ProjectHubHeader({
                 onClick={onCompleteClick}
               >
                 <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                <span className="max-sm:hidden">Mark complete</span>
-                <span className="sm:hidden">Done</span>
+                <span className="max-sm:hidden">Review commissioning</span>
+                <span className="sm:hidden">Review</span>
               </Button>
             ) : null}
             <Button

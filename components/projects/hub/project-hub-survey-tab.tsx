@@ -429,7 +429,7 @@ export function ProjectHubSurveyTab({
 
   if (isLoading && survey === undefined) {
     return (
-      <div id="project-hub-panel-survey" role="tabpanel" aria-labelledby="project-hub-tab-survey">
+      <div id="project-hub-panel-survey" role="tabpanel" aria-labelledby="project-hub-tab-survey-sub">
         <SurveySkeleton />
       </div>
     );
@@ -440,7 +440,7 @@ export function ProjectHubSurveyTab({
       <Card
         id="project-hub-panel-survey"
         role="tabpanel"
-        aria-labelledby="project-hub-tab-survey"
+        aria-labelledby="project-hub-tab-survey-sub"
         className="border-red-200/90 bg-red-50/90 dark:border-red-900/50 dark:bg-red-950/30"
       >
         <CardContent className="space-y-3 p-5">
@@ -461,7 +461,7 @@ export function ProjectHubSurveyTab({
     <div
       id="project-hub-panel-survey"
       role="tabpanel"
-      aria-labelledby="project-hub-tab-survey"
+      aria-labelledby="project-hub-tab-survey-sub"
       className="space-y-4"
     >
       <div className="flex justify-end">
@@ -483,7 +483,7 @@ export function ProjectHubSurveyTab({
 
       <LinkedRecordsCard project={project} />
       <SurveyStatusStrip survey={survey ?? null} project={project} />
-      <ProjectSurveyPhotosSection projectId={project.id} enabled />
+      <ProjectSurveyPhotosSection customerId={project.lead_id} projectId={project.id} enabled />
 
       {hasSurvey ? <SurveyDataView survey={survey} /> : <SurveyEmptyState project={project} />}
     </div>

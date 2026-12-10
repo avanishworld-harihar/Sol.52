@@ -4,7 +4,6 @@ import Link from "next/link";
 import { CustomersLeadList } from "@/components/customers-lead-list";
 import { CustomerSalesInsights } from "@/components/customers/customer-sales-insights";
 import { CustomerFocusPlan } from "@/components/customers/customer-focus-plan";
-import { WorkflowLifecycleStrip } from "@/components/workflow-lifecycle-strip";
 import { FloatingLabelInput, StaticLabelSelect } from "@/components/ui/floating-label-input";
 import { HelpHint } from "@/components/ui/help-hint";
 import { useToast } from "@/components/ui/toast-center";
@@ -111,6 +110,7 @@ function CustomersPageContent() {
   const online = useOnlineStatus();
   const { mutate: mutateGlobal } = useSWRConfig();
   const { session: appSession } = useAppSession();
+  const [insightsOpen, setInsightsOpen] = useState(false);
   const [teamMembers, setTeamMembers] = useState<Array<{ user_id: string; phone?: string | null; role: string }>>([]);
   useEffect(() => {
     if (appSession?.gates.canManageTeam !== true) return;
@@ -159,7 +159,7 @@ function CustomersPageContent() {
     connection_type: "",
     assigned_to_user_id: ""
   });
-  const [scheduleOnCreate, setScheduleOnCreate] = useState(true);
+  const [scheduleOnCreate, setScheduleOnCreate] = useState(false);
   const [newLeadCallbackPreset, setNewLeadCallbackPreset] = useState<CallbackPresetId>("next_week");
   const [newLeadCallbackDate, setNewLeadCallbackDate] = useState("");
   const [newLeadCallbackTime, setNewLeadCallbackTime] = useState("10:00");
@@ -517,7 +517,7 @@ function CustomersPageContent() {
 
   const openAddLead = useCallback(() => {
     setEditLeadId(null);
-    setScheduleOnCreate(true);
+    setScheduleOnCreate(false);
     setNewLeadCallbackPreset("next_week");
     setNewLeadCallbackDate("");
     setNewLeadCallbackTime("10:00");
@@ -666,7 +666,7 @@ function CustomersPageContent() {
     setEditLeadId(null);
     setError("");
     setShowMoreDetails(false);
-    setScheduleOnCreate(true);
+    setScheduleOnCreate(false);
     setNewLeadCallbackPreset("next_week");
     setNewLeadCallbackDate("");
     setNewLeadCallbackTime("10:00");
@@ -702,7 +702,7 @@ function CustomersPageContent() {
       city: customer.city,
       state: (customer.state ?? "").trim(),
       discom: customer.discom,
-      monthly_bill: String(customer.monthly_bill ?? ""),
+      monthly_bill: customer.monthly_bill_known === false ? "" : String(customer.monthly_bill ?? ""),
       status: normalizeLeadStatus(customer.status),
       consumer_name: (customer.consumer_name ?? "").trim(),
       phone: (customer.phone ?? "").trim(),
@@ -818,36 +818,19 @@ function CustomersPageContent() {
       name: form.name.trim(),
       city: form.city.trim(),
       discom: form.discom.trim(),
-      monthly_bill: Number(form.monthly_bill),
+      monthly_bill: form.monthly_bill.trim() ? Number(form.monthly_bill) : null,
       status: form.status,
       phone: form.phone.trim() || undefined
     };
-    if (leadModal === "edit") {
-      if (!payload.name.trim() || Number.isNaN(payload.monthly_bill)) {
-        setError(t("customers_fillRequired"));
-        return;
-      }
-      /** Keep prior city/discom when selects blank (state/discom mismatch on older rows). */
-      if (!payload.city) {
-        const prior = data?.find((c) => c.id === editLeadId);
-        payload.city = (prior?.city ?? "").trim() || "—";
-      }
-      if (!payload.discom) {
-        const prior = data?.find((c) => c.id === editLeadId);
-        payload.discom = (prior?.discom ?? "").trim() || "—";
-      }
-    } else if (
-      !payload.name ||
-      !form.state.trim() ||
-      !payload.city ||
-      !payload.discom ||
-      Number.isNaN(payload.monthly_bill)
-    ) {
-      if (!form.state.trim() || !payload.discom) {
-        setShowMoreDetails(true);
-      }
-      setError(t("customers_fillRequired"));
+    if (payload.name.length < 2 || (payload.monthly_bill != null &&
+      (!Number.isFinite(payload.monthly_bill) || payload.monthly_bill < 0))) {
+      setError("Enter a name and a valid monthly bill, if available.");
       return;
+    }
+    if (leadModal === "edit") {
+      const prior = data?.find(customer => customer.id === editLeadId);
+      payload.city ||= prior?.city || "Unknown";
+      payload.discom ||= prior?.discom || "Unknown";
     }
 
     let callbackRequest: {
@@ -928,7 +911,8 @@ function CustomersPageContent() {
               city: payload.city,
               state: form.state.trim() || null,
               discom: payload.discom,
-              monthly_bill: payload.monthly_bill,
+              monthly_bill: payload.monthly_bill ?? 0,
+              monthly_bill_known: payload.monthly_bill != null,
               status: payload.status,
               phone: form.phone.trim() || null,
             });
@@ -953,7 +937,8 @@ function CustomersPageContent() {
       name: payload.name,
       city: payload.city,
       discom: payload.discom,
-      monthly_bill: payload.monthly_bill,
+      monthly_bill: payload.monthly_bill ?? 0,
+      monthly_bill_known: payload.monthly_bill != null,
       status: payload.status,
       phone: payload.phone ?? null,
       consumer_id: form.consumer_id.trim() ? form.consumer_id.trim() : null,
@@ -993,7 +978,7 @@ function CustomersPageContent() {
     }
     setLeadModal("none");
     setEditLeadId(null);
-    setScheduleOnCreate(true);
+    setScheduleOnCreate(false);
     setNewLeadCallbackPreset("next_week");
     setNewLeadCallbackDate("");
     setNewLeadCallbackTime("10:00");
@@ -1138,22 +1123,13 @@ function CustomersPageContent() {
             eyebrow={t("customers_sectionLabel")}
             title={t("customers_heading")}
             subtitle={t("customers_sub")}
-            subtitleDetail={t("customers_sub_detail")}
             action={
               <div className="flex flex-wrap gap-2">
                 <Link href="/field-work" className="inline-flex items-center justify-center rounded-xl border border-teal-200 bg-white/80 px-3 py-2 text-xs font-extrabold text-teal-800 shadow-sm hover:bg-white dark:border-teal-700 dark:bg-white/5 dark:text-teal-200">
                   Field Work
                 </Link>
-                <button
-                  type="button"
-                  className="workspace-cta-primary"
-                  onClick={openAddLead}
-                >
-                  {t("customers_addLeadCta")}
-                </button>
               </div>
             }
-            footer={<WorkflowLifecycleStrip surface="crm" />}
           />
         </WorkspaceStaggerItem>
 
@@ -1203,79 +1179,66 @@ function CustomersPageContent() {
               </div>
             </div>
 
-            <section className="rounded-2xl border border-slate-200/80 bg-white/85 p-3 shadow-[0_10px_35px_-24px_rgba(15,23,42,0.28)] backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.035] sm:p-4" aria-labelledby="sales-queues-title">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p id="sales-queues-title" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-teal-700 dark:text-teal-300">Sales queues</p>
-                  <p className="mt-0.5 text-xs font-semibold text-slate-500 dark:text-slate-400">Choose the work that needs attention now.</p>
-                </div>
-                <label className="shrink-0">
-                  <span className="sr-only">Sort customers</span>
-                  <select
-                    value={customerSort}
-                    onChange={(event) => {
-                      const next = resolveCustomerSort(event.target.value);
-                      setCustomerSort(next);
-                      updateListUrl(stageFilter, searchQuery, followupFilter, smartView, next);
-                    }}
-                    className="h-10 max-w-[9.75rem] rounded-xl border border-slate-200 bg-white px-3 text-xs font-extrabold text-slate-700 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 sm:max-w-none"
-                  >
-                    <option value="recent">Recently active</option>
-                    <option value="newest">Newest first</option>
-                    <option value="oldest">Oldest first</option>
-                    <option value="bill-high">Highest bill</option>
-                    <option value="name">Name A–Z</option>
-                  </select>
-                </label>
-              </div>
-              <div className="mt-3 flex snap-x gap-2 overflow-x-auto pb-1" aria-label="Smart customer views">
-                {SMART_VIEWS.map((view) => {
-                  const active = smartView === view.id;
-                  return (
-                    <button
-                      key={view.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => applySmartView(view.id)}
-                      className={cn(
-                        "min-w-max snap-start rounded-xl border px-3 py-2 text-left transition",
-                        active
-                          ? "border-slate-900 bg-slate-900 text-white shadow-sm dark:border-white dark:bg-white dark:text-slate-900"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50/60 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200 dark:hover:border-teal-500/40 dark:hover:bg-teal-950/20"
-                      )}
-                    >
-                      <span className="block text-xs font-extrabold">{view.label}</span>
-                      <span className={cn("mt-0.5 block text-[9px] font-semibold", active ? "text-white/65 dark:text-slate-500" : "text-slate-400")}>{view.hint}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            <section className="flex flex-wrap items-center gap-2" aria-label="Customer queues">
+              {SMART_VIEWS.filter(view => view.id === "all" || view.id === "today" || view.id === "overdue").map(view => {
+                const active = smartView === view.id && followupFilter === "all" && stageFilter === "all";
+                return <button key={view.id} type="button" aria-pressed={active} onClick={() => applySmartView(view.id)}
+                  className={cn("min-h-11 rounded-lg border px-3 text-sm font-semibold transition",
+                    active ? "border-teal-700 bg-teal-700 text-white" : "border-slate-200 bg-background hover:border-teal-400 dark:border-white/15")}>
+                  {view.id === "all" ? "All customers" : view.label}
+                </button>;
+              })}
+              <label className="flex min-h-11 items-center gap-2 rounded-lg border bg-background px-2 text-sm font-semibold sm:ml-auto">
+                <span className="sr-only">Sales queue</span>
+                <select value={smartView} onChange={event => applySmartView(resolveSmartView(event.target.value))} className="max-w-full bg-transparent px-1 py-2">
+                  <option value="all">Sales queues</option>
+                  {SMART_VIEWS.filter(view => !["all", "today", "overdue"].includes(view.id) || view.id === smartView).map(view => <option key={view.id} value={view.id}>{view.label}</option>)}
+                </select>
+              </label>
+              <label className="flex min-h-11 items-center gap-2 rounded-lg border bg-background px-2 text-sm font-semibold">
+                <span className="sr-only">Sort customers</span>
+                <select value={customerSort} onChange={event => {
+                  const next = resolveCustomerSort(event.target.value);
+                  setCustomerSort(next);
+                  updateListUrl(stageFilter, searchQuery, followupFilter, smartView, next);
+                }} className="max-w-full bg-transparent px-1 py-2">
+                  <option value="recent">Recently active</option>
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                  <option value="bill-high">Highest bill</option>
+                  <option value="name">Name A–Z</option>
+                </select>
+              </label>
             </section>
 
-            <CustomerSalesInsights />
-
-            <CustomerFocusPlan />
+            <details className="rounded-xl border bg-background p-3" onToggle={event => setInsightsOpen(event.currentTarget.open)}>
+              <summary className="cursor-pointer text-sm font-semibold">Sales insights &amp; follow-up plan</summary>
+              {insightsOpen && <div className="mt-3 space-y-3"><CustomerSalesInsights /><CustomerFocusPlan /></div>}
+            </details>
 
             <div className="rounded-2xl border border-slate-200/80 bg-white/85 p-3 shadow-[0_10px_35px_-24px_rgba(15,23,42,0.32)] backdrop-blur-sm dark:border-white/10 dark:bg-white/[0.035] sm:p-4">
-              <div className="flex snap-x gap-2 overflow-x-auto pb-1 sm:grid sm:grid-cols-4 sm:overflow-visible sm:pb-0" aria-label="Follow-up filters">
-                <button type="button" aria-pressed={followupFilter === "scheduled" && smartView === "all"} onClick={() => { const next = followupFilter === "scheduled" && smartView === "all" ? "all" : "scheduled"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-[8.25rem] flex-1 snap-start rounded-xl bg-teal-50 px-2.5 py-2.5 text-left text-teal-800 transition hover:bg-teal-100 sm:min-w-0 dark:bg-teal-950/30 dark:text-teal-200 dark:hover:bg-teal-950/50", followupFilter === "scheduled" && smartView === "all" && "ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-slate-950")}>
+              <details className="rounded-xl border px-3 py-2">
+                <summary className="min-h-8 cursor-pointer content-center text-sm font-semibold">Follow-up filters{followupFilter !== "all" ? " · " + followupFilter : ""}</summary>
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Follow-up filters">
+                <button type="button" aria-pressed={followupFilter === "scheduled" && smartView === "all"} onClick={() => { const next = followupFilter === "scheduled" && smartView === "all" ? "all" : "scheduled"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-0 flex-1 snap-start rounded-xl bg-teal-50 px-2.5 py-2.5 text-left text-teal-800 transition hover:bg-teal-100 sm:min-w-0 dark:bg-teal-950/30 dark:text-teal-200 dark:hover:bg-teal-950/50", followupFilter === "scheduled" && smartView === "all" && "ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-slate-950")}>
                   <p className="flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wide" title="Customers with a pending follow-up"><CalendarCheck2 className="h-3 w-3" /> Scheduled</p>
                   <p className="mt-0.5 flex items-center justify-between text-lg font-black tabular-nums">{formatLoadedCount(followupCounts.scheduled)}<ChevronRight className="h-3.5 w-3.5 opacity-50 transition group-hover:translate-x-0.5" /></p>
                 </button>
-                <button type="button" aria-pressed={followupFilter === "today" && smartView === "all"} onClick={() => { const next = followupFilter === "today" && smartView === "all" ? "all" : "today"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-[8.25rem] flex-1 snap-start rounded-xl bg-amber-50 px-2.5 py-2.5 text-left text-amber-900 transition hover:bg-amber-100 sm:min-w-0 dark:bg-amber-950/30 dark:text-amber-100 dark:hover:bg-amber-950/50", followupFilter === "today" && smartView === "all" && "ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-slate-950")}>
+                <button type="button" aria-pressed={followupFilter === "today" && smartView === "all"} onClick={() => { const next = followupFilter === "today" && smartView === "all" ? "all" : "today"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-0 flex-1 snap-start rounded-xl bg-amber-50 px-2.5 py-2.5 text-left text-amber-900 transition hover:bg-amber-100 sm:min-w-0 dark:bg-amber-950/30 dark:text-amber-100 dark:hover:bg-amber-950/50", followupFilter === "today" && smartView === "all" && "ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-slate-950")}>
                   <p className="flex items-center gap-1 text-[9px] font-extrabold uppercase tracking-wide"><AlarmClock className="h-3 w-3" /> Today</p>
                   <p className="mt-0.5 flex items-center justify-between text-lg font-black tabular-nums">{formatLoadedCount(followupCounts.today)}<ChevronRight className="h-3.5 w-3.5 opacity-50 transition group-hover:translate-x-0.5" /></p>
                 </button>
-                <button type="button" aria-pressed={followupFilter === "overdue" && smartView === "all"} onClick={() => { const next = followupFilter === "overdue" && smartView === "all" ? "all" : "overdue"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-[8.25rem] flex-1 snap-start rounded-xl bg-rose-50 px-2.5 py-2.5 text-left text-rose-800 transition hover:bg-rose-100 sm:min-w-0 dark:bg-rose-950/30 dark:text-rose-200 dark:hover:bg-rose-950/50", followupFilter === "overdue" && smartView === "all" && "ring-2 ring-rose-500 ring-offset-1 dark:ring-offset-slate-950")}>
+                <button type="button" aria-pressed={followupFilter === "overdue" && smartView === "all"} onClick={() => { const next = followupFilter === "overdue" && smartView === "all" ? "all" : "overdue"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-0 flex-1 snap-start rounded-xl bg-rose-50 px-2.5 py-2.5 text-left text-rose-800 transition hover:bg-rose-100 sm:min-w-0 dark:bg-rose-950/30 dark:text-rose-200 dark:hover:bg-rose-950/50", followupFilter === "overdue" && smartView === "all" && "ring-2 ring-rose-500 ring-offset-1 dark:ring-offset-slate-950")}>
                   <p className="text-[9px] font-extrabold uppercase tracking-wide">Overdue</p>
                   <p className="mt-0.5 flex items-center justify-between text-lg font-black tabular-nums">{formatLoadedCount(followupCounts.overdue)}<ChevronRight className="h-3.5 w-3.5 opacity-50 transition group-hover:translate-x-0.5" /></p>
                 </button>
-                <button type="button" aria-pressed={followupFilter === "unscheduled" && smartView === "all"} onClick={() => { const next = followupFilter === "unscheduled" && smartView === "all" ? "all" : "unscheduled"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-[8.25rem] flex-1 snap-start rounded-xl bg-slate-100 px-2.5 py-2.5 text-left text-slate-700 transition hover:bg-slate-200 sm:min-w-0 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.1]", followupFilter === "unscheduled" && smartView === "all" && "ring-2 ring-slate-500 ring-offset-1 dark:ring-offset-slate-950")}>
+                <button type="button" aria-pressed={followupFilter === "unscheduled" && smartView === "all"} onClick={() => { const next = followupFilter === "unscheduled" && smartView === "all" ? "all" : "unscheduled"; setSmartView("all"); setFollowupFilter(next); updateListUrl(stageFilter, searchQuery, next, "all"); }} className={cn("group min-w-0 flex-1 snap-start rounded-xl bg-slate-100 px-2.5 py-2.5 text-left text-slate-700 transition hover:bg-slate-200 sm:min-w-0 dark:bg-white/[0.07] dark:text-slate-200 dark:hover:bg-white/[0.1]", followupFilter === "unscheduled" && smartView === "all" && "ring-2 ring-slate-500 ring-offset-1 dark:ring-offset-slate-950")}>
                   <p className="text-[9px] font-extrabold uppercase tracking-wide">No callback</p>
                   <p className="mt-0.5 flex items-center justify-between text-lg font-black tabular-nums">{formatLoadedCount(followupCounts.unscheduled)}<Plus className="h-3.5 w-3.5 opacity-50 transition group-hover:scale-110" /></p>
                 </button>
               </div>
 
+              </details>
               <div className="mt-3 flex items-end justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400">Customer pipeline</p>
@@ -1501,7 +1464,7 @@ function CustomersPageContent() {
                 value={form.city}
                 onChange={(e) => setForm((p) => ({ ...p, city: e.target.value }))}
               />
-              <FloatingLabelInput
+              {detailsOpen && <FloatingLabelInput
                 label={t("customers_placeholderBill")}
                 containerClassName="my-4"
                 labelBackgroundClassName={modalLabelBg}
@@ -1509,7 +1472,7 @@ function CustomersPageContent() {
                 inputMode="numeric"
                 value={form.monthly_bill}
                 onChange={(e) => setForm((p) => ({ ...p, monthly_bill: e.target.value }))}
-              />
+              />}
 
               {leadModal === "add" ? (
                 <section className={cn(

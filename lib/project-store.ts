@@ -523,6 +523,7 @@ export async function repairPreWonProjectVisibility(): Promise<number> {
 export interface ProjectRow {
   id: string;
   lead_id: string | null;
+  design_customer_id?: string | null;
   organization_id: string | null;
   assigned_to_user_id: string | null;
   created_by_user_id?: string | null;
@@ -571,6 +572,7 @@ export interface ProjectRow {
   record_type: "operational" | "draft";
   project_origin: "legacy" | "manual" | "crm_won" | "design_workspace" | "proposal" | "imported";
   archived_at: string | null;
+  accepted_order?: { proposal_id: string; site: string | null; capacity: string | null; amount_inr: number | null; design: { projectId: string; panelLayoutId: string; version: number } | null } | null;
   created_at: string;
   updated_at: string;
 }
@@ -646,7 +648,7 @@ function enrichProjectDetailRow(
     pending_inr: computePendingInr(storedContract, project.amount_received_inr),
     capacity_kw: capacityKw,
     contract_amount_inr: displayContract,
-    primary_proposal_id: opts.primaryProposalId,
+    primary_proposal_id: project.accepted_order?.proposal_id ?? opts.primaryProposalId,
     lead_name: opts.leadName,
     lead_phone: opts.leadPhone,
     lead_city: opts.leadCity,

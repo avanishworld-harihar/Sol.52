@@ -735,7 +735,7 @@ export function ProjectHubDesignTab({
 
   if (isLoading && !designs) {
     return (
-      <div id="project-hub-panel-design" role="tabpanel" aria-labelledby="project-hub-tab-design">
+      <div id="project-hub-panel-design" role="tabpanel" aria-labelledby="project-hub-tab-design-sub">
         <DesignSkeleton />
       </div>
     );
@@ -746,7 +746,7 @@ export function ProjectHubDesignTab({
       <Card
         id="project-hub-panel-design"
         role="tabpanel"
-        aria-labelledby="project-hub-tab-design"
+        aria-labelledby="project-hub-tab-design-sub"
         className="border-red-200/90 bg-red-50/90 dark:border-red-900/50 dark:bg-red-950/30"
       >
         <CardContent className="space-y-3 p-5">
@@ -767,7 +767,7 @@ export function ProjectHubDesignTab({
     <div
       id="project-hub-panel-design"
       role="tabpanel"
-      aria-labelledby="project-hub-tab-design"
+      aria-labelledby="project-hub-tab-design-sub"
       className="space-y-3 max-sm:space-y-2 sm:space-y-4"
     >
       <div className="flex flex-col gap-2 max-sm:gap-1.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">

@@ -3,6 +3,7 @@ import type { DocumentOwner } from "@/lib/document-category-registry";
 
 export type CustomerDocumentsQuery = {
   q?: string;
+  hubCategory?: string;
   types?: string;
   project_id?: string;
   owner?: DocumentOwner | "";
@@ -37,6 +38,7 @@ export async function fetchCustomerDocuments(
 ): Promise<UnifiedDocumentsResult> {
   const params = new URLSearchParams();
   if (query.q) params.set("q", query.q);
+  if (query.hubCategory) params.set("hub_category", query.hubCategory);
   if (query.types) params.set("types", query.types);
   if (query.project_id) params.set("project_id", query.project_id);
   if (query.owner) params.set("owner", query.owner);

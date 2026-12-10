@@ -2,17 +2,12 @@
 
 import { cn } from "@/lib/utils";
 import {
-  ClipboardList,
-  FileText,
   FolderOpen,
   LayoutGrid,
   MessageSquare,
-  PenTool,
-  Ruler,
-  WalletCards,
   Workflow,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 
 export const PROJECT_HUB_TAB_IDS = [
   "overview",
@@ -34,15 +29,18 @@ const TAB_CONFIG: {
   icon: ReactNode;
 }[] = [
   { id: "overview", label: "Overview", icon: <LayoutGrid className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "survey", label: "Survey", icon: <Ruler className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "design", label: "Design", icon: <PenTool className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "execution", label: "Execution", icon: <Workflow className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "finance", label: "Finance", icon: <WalletCards className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "tasks", label: "Tasks", icon: <ClipboardList className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "documents", label: "Docs", icon: <FolderOpen className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "timeline", label: "Timeline", icon: <FileText className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
-  { id: "comments", label: "Comments", icon: <MessageSquare className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
+  { id: "execution", label: "Work", icon: <Workflow className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
+  { id: "documents", label: "Documents", icon: <FolderOpen className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
+  { id: "timeline", label: "Activity", icon: <MessageSquare className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> },
 ];
+
+export const WORK_SECTIONS = [
+  { id: "survey", label: "Survey" },
+  { id: "design", label: "Design & SLD" },
+  { id: "execution", label: "Execution" },
+  { id: "tasks", label: "Tasks" },
+  { id: "finance", label: "Finance" },
+] as const;
 
 export function isProjectHubTabId(value: string | null | undefined): value is ProjectHubTabId {
   return Boolean(value && PROJECT_HUB_TAB_IDS.includes(value as ProjectHubTabId));
@@ -62,29 +60,49 @@ export function ProjectHubTabBar({
   onChange: (tab: ProjectHubTabId) => void;
   className?: string;
 }) {
+  const section = active === "comments" ? "timeline" : WORK_SECTIONS.some(item => item.id === active) ? "execution" : active;
+  const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   return (
-    <div
+    <nav aria-label="Project sections"
       className={cn(
-        "sticky top-[3.75rem] z-30 -mx-4 min-w-0 px-4 sm:-mx-5 sm:px-5 lg:mx-0 lg:px-0",
+        "sticky top-[3.75rem] z-30 min-w-0",
         className
       )}
-      role="tablist"
-      aria-label="Project hub tabs"
     >
-      <div className="flex w-full min-w-0 gap-0.5 overflow-x-auto rounded-xl border border-slate-200/80 bg-white/90 p-1 shadow-sm backdrop-blur-md [-ms-overflow-style:none] [scrollbar-width:none] dark:border-white/10 dark:bg-[#0c1017]/90 [&::-webkit-scrollbar]:hidden">
-        {TAB_CONFIG.map((tab) => {
-          const isActive = tab.id === active;
+      <label className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border bg-background p-3 xl:hidden">
+        <span className="text-sm font-semibold">Project section</span>
+        <select aria-label="Project section" className="ss-select min-h-11 min-w-0 flex-1" value={section}
+          onChange={event => onChange(resolveProjectHubTab(event.target.value))}>
+          {TAB_CONFIG.map(tab => <option key={tab.id} value={tab.id}>{tab.label}</option>)}
+        </select>
+      </label>
+      <div role="tablist" aria-label="Project sections" className="hidden w-full flex-wrap gap-1 rounded-xl border bg-background p-1 xl:flex">
+        {TAB_CONFIG.map((tab, index) => {
+          const isActive = tab.id === section;
           return (
             <button
               key={tab.id}
               type="button"
+              ref={element => { buttons.current[index] = element; }}
               role="tab"
+              tabIndex={isActive ? 0 : -1}
+              onKeyDown={event => {
+                const size = TAB_CONFIG.length;
+                const next = event.key === "ArrowRight" ? (index + 1) % size
+                  : event.key === "ArrowLeft" ? (index - 1 + size) % size
+                  : event.key === "Home" ? 0
+                  : event.key === "End" ? size - 1 : -1;
+                if (next < 0) return;
+                event.preventDefault();
+                onChange(TAB_CONFIG[next].id);
+                buttons.current[next]?.focus();
+              }}
               aria-selected={isActive}
-              aria-controls={`project-hub-panel-${tab.id}`}
+              aria-controls={isActive ? "project-hub-panel-" + active : undefined}
               id={`project-hub-tab-${tab.id}`}
               onClick={() => onChange(tab.id)}
               className={cn(
-                "relative flex min-h-[2rem] min-w-[4.25rem] shrink-0 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 dark:focus-visible:ring-slate-500 sm:min-w-[5rem] sm:px-3 sm:text-[12px]",
+                "relative flex min-h-11 min-w-fit flex-1 items-center justify-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-1 dark:focus-visible:ring-slate-500 sm:min-w-[5rem] sm:px-3 sm:text-[12px]",
                 isActive
                   ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
                   : "text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/8 dark:hover:text-slate-100"
@@ -98,6 +116,6 @@ export function ProjectHubTabBar({
           );
         })}
       </div>
-    </div>
+    </nav>
   );
 }

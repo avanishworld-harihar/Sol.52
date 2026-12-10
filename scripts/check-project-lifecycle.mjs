@@ -6,7 +6,9 @@ const store = read("lib/project-store.ts");
 const migration = read("supabase/migrations/096_project_lifecycle_integrity.sql");
 const page = read("app/(main)/projects/page.tsx");
 
+const profileRoute = read("app/api/customers/[id]/route.ts");
 const checks = [
+  [!profileRoute.slice(profileRoute.indexOf("export async function GET"), profileRoute.indexOf("async function updateLeadAdaptive")).includes("ensureProjectForWonLead"), "Reading a customer cannot reactivate its project"],
   [!listRoute.includes("repairPreWonProjectVisibility"), "Projects GET is read-only"],
   [page.includes('"completed"') && page.includes('"drafts"'), "Completed and Drafts views exist"],
   [store.includes('record_type", "operational"'), "Operational lifecycle is filtered server-side"],

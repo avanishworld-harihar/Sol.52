@@ -298,7 +298,7 @@ export function ProjectHubTasksTab({
 
   if (isLoading && !tasks) {
     return (
-      <div id="project-hub-panel-tasks" role="tabpanel" aria-labelledby="project-hub-tab-tasks">
+      <div id="project-hub-panel-tasks" role="tabpanel" aria-labelledby="project-hub-tab-tasks-sub">
         <TasksSkeleton />
       </div>
     );
@@ -309,7 +309,7 @@ export function ProjectHubTasksTab({
       <Card
         id="project-hub-panel-tasks"
         role="tabpanel"
-        aria-labelledby="project-hub-tab-tasks"
+        aria-labelledby="project-hub-tab-tasks-sub"
         className="border-red-200/90 bg-red-50/90 dark:border-red-900/50 dark:bg-red-950/30"
       >
         <CardContent className="space-y-3 p-5">
@@ -328,7 +328,7 @@ export function ProjectHubTasksTab({
     <div
       id="project-hub-panel-tasks"
       role="tabpanel"
-      aria-labelledby="project-hub-tab-tasks"
+      aria-labelledby="project-hub-tab-tasks-sub"
       className="space-y-4"
     >
       <Card className="page-lite-item border-slate-200/90 dark:border-white/10">

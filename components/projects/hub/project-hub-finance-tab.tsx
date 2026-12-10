@@ -19,7 +19,7 @@ export function ProjectHubFinanceTab({ project }: { project: ProjectListItem }) 
   ];
 
   return (
-    <div id="project-hub-panel-finance" role="tabpanel" aria-labelledby="project-hub-tab-finance" className="space-y-4">
+    <div id="project-hub-panel-finance" role="tabpanel" aria-labelledby="project-hub-tab-finance-sub" className="space-y-4">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {items.map(({ label, value, icon: Icon, tone }) => (
           <Card key={label} className="border-slate-200/90 dark:border-white/10">

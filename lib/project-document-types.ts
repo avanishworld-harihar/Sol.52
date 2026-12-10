@@ -3,23 +3,21 @@
  */
 
 export const PROJECT_DOCUMENT_CATEGORIES = [
+  "electricity_bill",
+  "aadhaar",
+  "pan",
   "roof_photo",
   "meter_photo",
   "db_photo",
-  "electricity_bill",
   "site_other",
-  /* Phase 2 registry-aligned project deliverables (→ project_assets) */
-  "aadhaar",
-  "pan",
-  "agreement",
-  "advance_receipt",
-  "sld",
-  "net_metering",
-  "installation_photo",
-  /* Legacy / extended Hub categories (still valid uploads) */
   "layout",
   "structural_drawing",
+  "sld",
+  "agreement",
+  "advance_receipt",
+  "installation_photo",
   "nm_application",
+  "net_metering",
   "nm_inspection",
   "nm_letter",
   "commissioning",
