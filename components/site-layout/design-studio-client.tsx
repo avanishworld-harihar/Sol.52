@@ -84,7 +84,6 @@ import {
   defaultHeightDatum,
   DEFAULT_OBSTRUCTION_HEIGHT_FT,
   effectiveShadowHeightAboveRoofFt,
-  estimateAnnualShadeLoss,
   obstructionHeightDatum,
   obstructionShadowPolygon,
   dateAtIst,
@@ -529,6 +528,9 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     useState<Exclude<ShadowSampleId, "custom">>("dec21-12");
   /** Fine hour on the selected solstice day (overrides preset hour). */
   const [shadowHourFine, setShadowHourFine] = useState<number | null>(null);
+  const [customShadowDay, setCustomShadowDay] = useState("");
+  const [customShadowTime, setCustomShadowTime] = useState("12:00");
+  const [shadowScope, setShadowScope] = useState<"all" | "section">("all");
   /** Plant / terrace height above ground — shadow datum for AGL objects (trees). */
   const [plantRoofHeightFt, setPlantRoofHeightFt] = useState(0);
   /** String draft so iPad can clear "0" and type a new value (number inputs snap back otherwise). */
@@ -675,7 +677,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
 
         obstructions = obstructions.map((item) => ({
           ...item,
-          radius_ft: effectiveObstructionRadiusFt(item),
+          radius_ft: item.radius_ft || effectiveObstructionRadiusFt(item),
           // Legacy saves used height 0 — apply type defaults so shadows cast.
           height_ft:
             (item.height_ft ?? 0) > 0
@@ -1582,53 +1584,32 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     setHistoryVersion((value) => value + 1);
   }, [applyPanelSnapshot]);
 
-  const shadowAnalysis = useMemo(() => {
-    if (!shadowEnabled) return null;
-    const preset = SHADOW_SOLSTICE_PRESETS.find((item) => item.id === shadowPresetId);
-    if (!preset) return null;
-    const hour = shadowHourFine ?? preset.hourIst;
-    return analyzePanelShadows({
-      panels: placedPanels,
-      obstructions: state.obstructions,
-      date: dateAtIst(new Date().getFullYear(), preset.month, preset.day, hour),
-      latitudeDeg: center[1],
-      longitudeDeg: center[0],
-      plantRoofHeightAglFt: plantRoofHeightFt,
-    });
-  }, [
-    center,
-    placedPanels,
-    plantRoofHeightFt,
-    shadowEnabled,
-    shadowHourFine,
-    shadowPresetId,
-    state.obstructions,
-  ]);
+  const activeShadowPreset = SHADOW_SOLSTICE_PRESETS.find((item) => item.id === shadowPresetId);
+  const shadowDate = useMemo(() => {
+    if (customShadowDay && customShadowTime) {
+      const date = new Date(customShadowDay + "T" + customShadowTime + ":00+05:30");
+      return Number.isFinite(date.getTime()) ? date : null;
+    }
+    if (!activeShadowPreset) return null;
+    return dateAtIst(new Date().getFullYear(), activeShadowPreset.month, activeShadowPreset.day,
+      shadowHourFine ?? activeShadowPreset.hourIst);
+  }, [activeShadowPreset, customShadowDay, customShadowTime, shadowHourFine]);
+  const shadowPanels = useMemo(() => shadowScope === "section"
+    ? placedPanels.filter((panel) => panel.section_index === activeRoofIndex) : placedPanels,
+  [activeRoofIndex, placedPanels, shadowScope]);
+  const shadowAnalysis = useMemo(() => shadowEnabled && shadowDate ? analyzePanelShadows({
+    panels: shadowPanels,
+    obstructions: state.obstructions,
+    date: shadowDate,
+    latitudeDeg: center[1],
+    longitudeDeg: center[0],
+    plantRoofHeightAglFt: plantRoofHeightFt,
+  }) : null, [center, shadowPanels, plantRoofHeightFt, shadowDate, shadowEnabled, state.obstructions]);
+  const shadowSampleLabel = shadowDate?.toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short",
+  });
 
-  /** Clear-sky baseline (no obstruction cast) for before/after compare. */
-  const shadowClearSky = useMemo(() => {
-    if (!shadowEnabled || placedPanels.length === 0) return null;
-    const preset = SHADOW_SOLSTICE_PRESETS.find((item) => item.id === shadowPresetId);
-    if (!preset) return null;
-    const hour = shadowHourFine ?? preset.hourIst;
-    return analyzePanelShadows({
-      panels: placedPanels,
-      obstructions: [],
-      date: dateAtIst(new Date().getFullYear(), preset.month, preset.day, hour),
-      latitudeDeg: center[1],
-      longitudeDeg: center[0],
-      plantRoofHeightAglFt: plantRoofHeightFt,
-    });
-  }, [
-    center,
-    placedPanels,
-    plantRoofHeightFt,
-    shadowEnabled,
-    shadowHourFine,
-    shadowPresetId,
-  ]);
-
-  // Keep shade map current for the panel redraw effect in this same render.
+  // Keep the shading map up to date for panel redraws.
   {
     const next = new Map<string, number>();
     for (const row of shadowAnalysis?.panelShades ?? []) {
@@ -1877,7 +1858,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     shadowPolygonsRef.current.forEach((poly) => poly.setMap(null));
     shadowPolygonsRef.current = [];
     if (!showShadowOverlays) return;
-    if (!shadowEnabled || !shadowAnalysis || shadowAnalysis.sun.altitudeDeg <= 1) return;
+    if (!shadowEnabled || !shadowAnalysis?.usableDaylight) return;
 
     const polys: google.maps.Polygon[] = [];
     for (const obstruction of state.obstructions) {
@@ -2197,42 +2178,8 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     selectedRoofMetrics?.azimuthDeg,
   ]);
 
-  const annualShadeLoss = useMemo(() => {
-    // This is the heaviest synchronous analysis in the editor. Keep normal
-    // panel move/select interactions smooth and calculate only when its output
-    // is visible or required by the design pack.
-    if ((!shadowEnabled && !designPackOpen) || !yieldEstimate || placedPanels.length === 0) {
-      return null;
-    }
-    return estimateAnnualShadeLoss({
-      panels: placedPanels,
-      obstructions: state.obstructions,
-      latitudeDeg: center[1],
-      longitudeDeg: center[0],
-      plantRoofHeightAglFt: plantRoofHeightFt,
-      unshadedAnnualKwh: yieldEstimate.annualKwh,
-    });
-  }, [
-    center,
-    designPackOpen,
-    placedPanels,
-    plantRoofHeightFt,
-    shadowEnabled,
-    state.obstructions,
-    yieldEstimate,
-  ]);
-
-  const activeShadowPreset = useMemo(
-    () => SHADOW_SOLSTICE_PRESETS.find((item) => item.id === shadowPresetId) ?? null,
-    [shadowPresetId]
-  );
-
   const designPackModel = useMemo(() => {
     if (!designPackOpen) return null;
-    const hour = shadowHourFine ?? activeShadowPreset?.hourIst ?? 12;
-    const sampleLabel = activeShadowPreset
-      ? `${activeShadowPreset.month === 6 ? "21 Jun" : "21 Dec"} · ${hour > 12 ? `${hour - 12} PM` : hour === 12 ? "12 PM" : `${hour} AM`}`
-      : null;
     return buildDesignStudioPackModel({
       projectName: project?.official_name || project?.lead_name || "Project",
       projectId,
@@ -2252,13 +2199,13 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       remainingAreaSqft: panelMetrics.remainingAreaSqft,
       plantRoofHeightFt,
       shadowAnalysis: shadowEnabled ? shadowAnalysis : null,
-      shadowSampleLabel: shadowEnabled ? sampleLabel : null,
+      shadowSampleLabel: shadowEnabled && shadowSampleLabel ? shadowSampleLabel + " IST" + (shadowScope === "section" ? " · Area " + (activeRoofIndex + 1) : "") : null,
       annualYieldKwh: yieldEstimate?.annualKwh ?? null,
-      annualShadeLossKwh: annualShadeLoss?.annualLossKwh ?? null,
     });
   }, [
-    activeShadowPreset,
-    annualShadeLoss?.annualLossKwh,
+    activeRoofIndex,
+    shadowSampleLabel,
+    shadowScope,
     center,
     designPackOpen,
     mountingType,
@@ -2276,7 +2223,6 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     roofType,
     shadowAnalysis,
     shadowEnabled,
-    shadowHourFine,
     state.metrics?.areaSqft,
     state.metrics?.azimuthDeg,
     state.obstructions,
@@ -4324,7 +4270,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         try {
           const surveyMethod = survey ? "PATCH" : "POST";
           const shadowFields =
-            placedPanels.length > 0
+            placedPanels.length > 0 && shadowScope === "all"
               ? buildSurveyShadowFields({
                   panels: placedPanels,
                   obstructions: state.obstructions,
@@ -4341,6 +4287,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               gps_lng: center[0],
               roof_area_sqft: state.metrics.areaSqft,
               roof_type: roofType || null,
+              roof_height_ft: plantRoofHeightFt,
               ...(shadowFields
                 ? {
                     shadow_free_sqft: shadowFields.shadow_free_sqft,
@@ -4401,6 +4348,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     state.obstructions,
     state.roof,
     survey,
+    shadowScope,
     toast,
     yieldEstimate?.annualKwh,
   ]);
@@ -5859,10 +5807,10 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             <p className="mt-1 text-[10px] leading-relaxed text-orange-900/80 dark:text-orange-100/70">
               {mobileViewOnly
                 ? "Turn Shadow on, pick a time sample, optionally adjust plant roof height to check cast. Layout edits stay on tablet or computer."
-                : "Roof-plane shadow: set plant height (AGL), then object height (tank above roof / tree AGL). IST solstice samples. Not a certified report. Design stays outside proposal."}
+                : "Use the map location, panel height and object sizes to estimate shade. Choose any date and time, or use the seasonal shortcuts."}
             </p>
             <label className="mt-2 block text-[10px] font-bold uppercase tracking-wide text-orange-700/90 dark:text-orange-200/80">
-              Plant roof height (ft AGL)
+              Panel height above ground (ft)
               <input
                 type="text"
                 inputMode="decimal"
@@ -5904,9 +5852,22 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               />
             </label>
             <p className="mt-1 text-[10px] text-orange-800/70 dark:text-orange-200/60">
-              Prefills from survey roof height when available. Trees shorter than this cast no shade
-              on the array.
+              Use 0 for ground level, or enter the height of the roof or canopy where the panels sit.
             </p>
+            <label className="mt-2 block text-xs font-semibold">
+              Analyze
+              <select className="ml-2 rounded border bg-background p-1" value={shadowScope}
+                onChange={(event) => setShadowScope(event.target.value === "section" ? "section" : "all")}>
+                <option value="all">All panels at this height</option>
+                <option value="section">Selected solar area ({activeRoofIndex + 1})</option>
+              </select>
+            </label>
+            <div className="mt-2 grid grid-cols-2 gap-2 text-xs">
+              <label>Date (IST)<input className="w-full rounded border bg-background p-1" type="date"
+                value={customShadowDay} onChange={(event) => setCustomShadowDay(event.target.value)} disabled={!shadowEnabled} /></label>
+              <label>Time (IST)<input className="w-full rounded border bg-background p-1" type="time"
+                value={customShadowTime} onChange={(event) => setCustomShadowTime(event.target.value)} disabled={!shadowEnabled || !customShadowDay} /></label>
+            </div>
             <div className="mt-2 grid grid-cols-2 gap-1.5">
               {SHADOW_SOLSTICE_PRESETS.map((preset) => (
                 <button
@@ -5915,10 +5876,11 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                   disabled={!shadowEnabled}
                   onClick={() => {
                     setShadowPresetId(preset.id);
+                    setCustomShadowDay("");
                     setShadowHourFine(null);
                   }}
                   className={`rounded-lg border px-2 py-1.5 text-left text-[10px] font-semibold disabled:opacity-40 ${
-                    shadowPresetId === preset.id && shadowEnabled
+                    shadowPresetId === preset.id && shadowEnabled && !customShadowDay
                       ? "border-orange-600 bg-orange-600 text-white"
                       : "border-orange-200/80 bg-white/80 text-orange-950 dark:border-orange-800/50 dark:bg-white/[0.06] dark:text-orange-50"
                   }`}
@@ -5927,7 +5889,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                 </button>
               ))}
             </div>
-            {shadowEnabled && activeShadowPreset ? (
+            {shadowEnabled && activeShadowPreset && !customShadowDay ? (
               <label className="mt-2 block text-[10px] font-bold uppercase tracking-wide text-orange-700/90 dark:text-orange-200/80">
                 Fine hour (IST) ·{" "}
                 {shadowHourFine ?? activeShadowPreset.hourIst}
@@ -5944,7 +5906,9 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                 />
               </label>
             ) : null}
-            {shadowEnabled && shadowAnalysis ? (
+            {shadowEnabled && shadowAnalysis && !shadowAnalysis.usableDaylight ? (
+              <p className="mt-2 text-xs">Sun is below or too close to the horizon. Choose a daylight time to check obstruction shade.</p>
+            ) : shadowEnabled && shadowAnalysis ? (
               <div className="mt-3 space-y-2">
                 <div className="grid grid-cols-2 gap-2">
                   {[
@@ -5968,54 +5932,16 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                     </div>
                   ))}
                 </div>
-                {shadowClearSky && state.obstructions.length > 0 ? (
-                  <div className="rounded-lg border border-orange-200/70 bg-white/70 px-2.5 py-2 dark:border-orange-800/40 dark:bg-white/[0.04]">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-orange-600">
-                      Before / after (this sample)
-                    </p>
-                    <p className="mt-1 text-[11px] font-semibold text-orange-950 dark:text-orange-50">
-                      Clear sky {Math.round(shadowClearSky.meanShadeFraction * 100)}% shade · with
-                      obstructions {Math.round(shadowAnalysis.meanShadeFraction * 100)}% · Δ{" "}
-                      {Math.max(
-                        0,
-                        Math.round(
-                          (shadowAnalysis.meanShadeFraction - shadowClearSky.meanShadeFraction) *
-                            100
-                        )
-                      )}
-                      pts
-                    </p>
-                    <p className="mt-0.5 text-[10px] text-orange-800/75 dark:text-orange-200/70">
-                      Shade-free {shadowClearSky.shadeFreePanelSqft.toLocaleString("en-IN")} →{" "}
-                      {shadowAnalysis.shadeFreePanelSqft.toLocaleString("en-IN")} sq.ft
-                    </p>
-                  </div>
-                ) : null}
-                {annualShadeLoss ? (
-                  <div className="rounded-lg border border-orange-200/70 bg-white/70 px-2.5 py-2 dark:border-orange-800/40 dark:bg-white/[0.04]">
-                    <p className="text-[10px] font-bold uppercase tracking-wide text-orange-600">
-                      Annual loss (planning)
-                    </p>
-                    <p className="mt-1 text-[11px] font-semibold text-orange-950 dark:text-orange-50">
-                      ~{annualShadeLoss.annualLossKwh.toLocaleString("en-IN")} kWh/yr · shaded yield ~{" "}
-                      {annualShadeLoss.shadedAnnualKwh.toLocaleString("en-IN")} kWh
-                    </p>
-                    <p className="mt-0.5 text-[10px] text-orange-800/75 dark:text-orange-200/70">
-                      {annualShadeLoss.note}
-                    </p>
-                  </div>
-                ) : null}
                 <p className="text-[10px] leading-snug text-orange-800/75 dark:text-orange-200/70">
                   {shadowAnalysis.disclaimer}
                   {state.obstructions.length === 0
                     ? " Add tanks/trees with height to see cast shadows."
                     : shadowAnalysis.castingObstructionCount === 0
-                      ? " No cast yet — check object height / datum. Trees shorter than plant roof height cast 0. Prefer tank (above roof) or Dec 9 AM."
+                      ? " No cast yet — check object height / datum. Trees shorter than plant roof height cast 0."
                       : ""}
                 </p>
                 <p className="text-[10px] text-orange-800/70 dark:text-orange-200/60">
-                  Map: dark lobe = cast shadow · warm panel tint = shaded fraction. Save writes
-                  Dec 12 PM shade-free area into Survey.
+                  Map: dark area shows the shadow. Warm panels show where it falls. Annual energy loss needs weather and electrical modelling.
                 </p>
               </div>
             ) : (
@@ -6139,7 +6065,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                               />
                             </label>
                             <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">
-                              Radius (ft)
+                              Object radius (ft)
                               <input
                                 type="text"
                                 inputMode="decimal"
@@ -6155,7 +6081,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                                     obsRadiusText.replace(/,/g, "").trim()
                                   );
                                   const next = Number.isFinite(parsed)
-                                    ? Math.min(500, Math.max(minRadius, parsed))
+                                    ? Math.min(500, Math.max(0, parsed))
                                     : minRadius;
                                   setObsRadiusText(String(next));
                                   dispatch({
@@ -6228,8 +6154,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                             </p>
                           ) : (
                             <p className="text-[10px] text-slate-500">
-                              Keep-out on the map. Water tank min ~{minRadius} ft so Auto layout
-                              can avoid it.
+                              Panel placement keeps at least {minRadius} ft clear of this object.
                             </p>
                           )}
                           <Button

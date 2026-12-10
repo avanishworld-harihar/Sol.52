@@ -137,7 +137,6 @@ export async function getDesignPackByShareToken(
     shadowAnalysis: null,
     shadowSampleLabel: null,
     annualYieldKwh: null,
-    annualShadeLossKwh: null,
   });
 
   return {

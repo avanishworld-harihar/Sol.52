@@ -103,7 +103,7 @@ export function DesignStudioPackSheetViewer({ model, projectId, onClose }: Props
     ["Orientation", model.orientation.replace(/_/g, " ")],
     ["Tilt / mount", `${model.tiltDeg}° · ${model.mountingType.replace(/_/g, " ")}`],
     ["Setback", `${model.setbackFt} ft`],
-    ["Plant roof AGL", `${model.plantRoofHeightFt} ft`],
+    ["Panel height above ground", `${model.plantRoofHeightFt} ft`],
     [
       "Shadow sample",
       model.shadowSampleLabel
@@ -112,7 +112,6 @@ export function DesignStudioPackSheetViewer({ model, projectId, onClose }: Props
     ],
     ["Shade-free array", fmt(model.shadeFreePanelSqft, 0, " sq.ft")],
     ["Annual yield (rough)", fmt(model.annualYieldKwh, 0, " kWh")],
-    ["Annual shade loss", fmt(model.annualShadeLossKwh, 0, " kWh")],
   ];
 
   if (!mounted) return null;

@@ -32,7 +32,6 @@ export type DesignStudioPackModel = {
   meanShadePct: number | null;
   shadeFreePanelSqft: number | null;
   annualYieldKwh: number | null;
-  annualShadeLossKwh: number | null;
   disclaimer: string;
 };
 
@@ -57,7 +56,6 @@ export function buildDesignStudioPackModel(opts: {
   shadowAnalysis: ShadowAnalysisResult | null;
   shadowSampleLabel: string | null;
   annualYieldKwh: number | null;
-  annualShadeLossKwh: number | null;
 }): DesignStudioPackModel {
   const panelCount = opts.panels.length;
   return {
@@ -82,12 +80,11 @@ export function buildDesignStudioPackModel(opts: {
     plantRoofHeightFt: opts.plantRoofHeightFt,
     shadowSampleLabel: opts.shadowSampleLabel,
     meanShadePct:
-      opts.shadowAnalysis != null
+      opts.shadowAnalysis?.usableDaylight === true
         ? Math.round(opts.shadowAnalysis.meanShadeFraction * 100)
         : null,
-    shadeFreePanelSqft: opts.shadowAnalysis?.shadeFreePanelSqft ?? null,
+    shadeFreePanelSqft: opts.shadowAnalysis?.usableDaylight ? opts.shadowAnalysis.shadeFreePanelSqft : null,
     annualYieldKwh: opts.annualYieldKwh,
-    annualShadeLossKwh: opts.annualShadeLossKwh,
     disclaimer:
       "Design pack — installer planning summary. Not a customer proposal. Shadow figures are planning estimates, not a certified shading report.",
   };

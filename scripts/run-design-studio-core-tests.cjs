@@ -44,6 +44,9 @@ const {
   analyzePanelShadows,
   dateAtIst,
   sunPoseAt,
+  shadowLengthM,
+  obstructionShadowPolygon,
+  effectiveShadowHeightAboveRoofFt,
 } = require("../lib/design-studio-shadow.ts");
 const { polygon } = require("@turf/helpers");
 const SunCalc = require("suncalc");
@@ -211,4 +214,48 @@ assert.equal(
   "overlapping shadows must be counted once"
 );
 
+
+assert.equal(dateAtIst(2026, 12, 21, 9, 30).toISOString(), "2026-12-21T04:00:00.000Z");
+// Published SPA reference at Golden, CO, 2003-10-17 19:30:30 UTC.
+const spa = sunPoseAt(new Date("2003-10-17T19:30:30Z"), 39.742476, -105.1786);
+assert.ok(Math.abs(spa.altitudeDeg - 39.88838) < 0.1, "altitude agrees with SPA within 0.1°");
+assert.ok(Math.abs(spa.sunBearingDeg - 194.34024) < 0.1, "azimuth agrees with SPA within 0.1°");
+assert.ok(Math.abs(shadowLengthM(10 / 0.3048, 45) - 10) < 1e-9, "10 m object at 45° casts 10 m");
+const distance = require("@turf/length").default;
+const destination = require("@turf/destination").default;
+const { lineString } = require("@turf/helpers");
+const tree = { id: "tree", type: "tree", lng: 80.88, lat: 24.6, height_ft: 25, radius_ft: 1, height_datum: "agl" };
+assert.equal(effectiveShadowHeightAboveRoofFt(tree, 12), 13, "farm canopy uses height difference");
+assert.equal(obstructionShadowPolygon(tree, 30, 0, 35), null, "tree below tall roof clears the panels");
+const tank = { ...tree, id: "tank", type: "water_tank", height_ft: 8, height_datum: "above_roof" };
+assert.equal(effectiveShadowHeightAboveRoofFt(tank, 35), 8, "residential tank height is relative to roof");
+const roofProjection = obstructionShadowPolygon(tank, 89, 0, 35);
+const maxReach = (shadow, origin) => Math.max(...shadow.geometry.coordinates[0].map((point) =>
+  distance(lineString([origin, point]), { units: "meters" })));
+assert.ok(maxReach(roofProjection, [tree.lng, tree.lat]) < 0.38, "high sun does not get a fake long shadow");
+const tallBuilding = { ...tree, id: "building", type: "other", height_ft: 150 };
+const commercialShadow = obstructionShadowPolygon(tallBuilding, 10, 0, 50);
+assert.ok(maxReach(commercialShadow, [tree.lng, tree.lat]) > 170, "commercial long shade is not clipped at 80 m");
+const scenarios = [
+  { name: "farm canopy", position: [80.88, 24.60], height: 12, kind: "tree", datum: "agl" },
+  { name: "residential rooftop", position: [77.41, 23.25], height: 30, kind: "water_tank", datum: "above_roof" },
+  { name: "commercial shed", position: [72.57, 23.02], height: 50, kind: "other", datum: "agl" },
+  { name: "ground-mounted plant", position: [73.02, 26.24], height: 0, kind: "tree", datum: "agl" },
+];
+for (const scenario of scenarios) {
+  const [lng, lat] = scenario.position;
+  const date = dateAtIst(2026, 12, 21, 10, 30);
+  const sun = sunPoseAt(date, lat, lng);
+  const center = destination(scenario.position, 6, sun.sunBearingDeg, { units: "meters" }).geometry.coordinates;
+  const p = createManualPanelAt({ lng, lat, panelSpec, orientation: "portrait" });
+  const obstruction = { id: "demo", type: scenario.kind, lng: center[0], lat: center[1],
+    height_ft: 35 + (scenario.datum === "agl" ? scenario.height : 0), radius_ft: 5, height_datum: scenario.datum };
+  const inputs = { panels: [p], date, latitudeDeg: lat, longitudeDeg: lng, plantRoofHeightAglFt: scenario.height };
+  const shaded = analyzePanelShadows({ ...inputs, obstructions: [obstruction] });
+  assert.ok(shaded.usableDaylight && shaded.meanShadeFraction > 0.9, scenario.name + " matches the control shadow");
+  assert.equal(analyzePanelShadows({ ...inputs, obstructions: [] }).meanShadeFraction, 0);
+  assert.equal(analyzePanelShadows({ ...inputs, date: dateAtIst(2026, 12, 21, 2),
+    obstructions: [obstruction] }).shadedPanelCount, 0, "night must not flag panels as obstructed");
+  console.log(scenario.name + ": shadow, clear and night checks passed");
+}
 console.log("design-studio-core-tests: ok");

@@ -20,6 +20,7 @@ import type { SiteObstruction } from "@/lib/site-layout";
 import { effectiveObstructionRadiusFt } from "@/components/site-layout/core/panel-placement";
 
 const FT_TO_M = 0.3048;
+export const MIN_SHADOW_SUN_ALTITUDE_DEG = 1;
 
 /** Fallback heights when an obstruction was saved with height 0 (legacy). */
 export const DEFAULT_OBSTRUCTION_HEIGHT_FT: Record<SiteObstruction["type"], number> = {
@@ -94,11 +95,12 @@ export const SHADOW_SOLSTICE_PRESETS: ShadowSamplePreset[] = [
 ];
 
 /** Build a Date for calendar day + hour in Asia/Kolkata (IST). */
-export function dateAtIst(year: number, month: number, day: number, hourIst: number): Date {
+export function dateAtIst(year: number, month: number, day: number, hourIst: number, minuteIst = 0): Date {
   const mm = String(month).padStart(2, "0");
   const dd = String(day).padStart(2, "0");
   const hh = String(hourIst).padStart(2, "0");
-  return new Date(`${year}-${mm}-${dd}T${hh}:00:00+05:30`);
+  const min = String(minuteIst).padStart(2, "0");
+  return new Date(`${year}-${mm}-${dd}T${hh}:${min}:00+05:30`);
 }
 
 export function presetToDate(preset: ShadowSamplePreset, year = new Date().getFullYear()): Date {
@@ -128,7 +130,7 @@ export function sunPoseAt(date: Date, latitudeDeg: number, longitudeDeg: number)
 }
 
 export function shadowLengthM(heightFt: number, altitudeDeg: number): number {
-  if (altitudeDeg <= 1) return Number.POSITIVE_INFINITY;
+  if (!(altitudeDeg > MIN_SHADOW_SUN_ALTITUDE_DEG)) return Number.POSITIVE_INFINITY;
   const heightM = Math.max(0, heightFt) * FT_TO_M;
   const rad = (altitudeDeg * Math.PI) / 180;
   return heightM / Math.tan(rad);
@@ -151,9 +153,9 @@ export function shadowStadiumLatLngs(opts: {
   stepsPerCap?: number;
 }): LatLngLiteral[] | null {
   const { lat, lng, shadowBearingDeg } = opts;
-  const lengthM = Math.max(0.5, opts.lengthM);
-  const radiusM = Math.max(0.4, opts.radiusM);
+  const { lengthM, radiusM } = opts;
   const steps = opts.stepsPerCap ?? 12;
+  if (!(lengthM > 0 && radiusM > 0) || !Number.isFinite(lengthM) || !Number.isFinite(radiusM)) return null;
   const origin: [number, number] = [lng, lat];
 
   try {
@@ -206,7 +208,7 @@ export function obstructionShadowPolygon(
   shadowBearingDeg: number,
   plantRoofHeightAglFt = 0
 ): ShadowPoly | null {
-  if (!(altitudeDeg > 1) || !Number.isFinite(altitudeDeg)) return null;
+  if (!(altitudeDeg > MIN_SHADOW_SUN_ALTITUDE_DEG) || !Number.isFinite(altitudeDeg)) return null;
   if (!Number.isFinite(obstruction.lat) || !Number.isFinite(obstruction.lng)) return null;
 
   const heightFt = effectiveShadowHeightAboveRoofFt(obstruction, plantRoofHeightAglFt);
@@ -215,14 +217,13 @@ export function obstructionShadowPolygon(
   const lengthM = shadowLengthM(heightFt, altitudeDeg);
   if (!Number.isFinite(lengthM) || lengthM <= 0) return null;
 
-  const radiusM = effectiveObstructionRadiusFt(obstruction) * FT_TO_M;
-  // Visible floor so high-sun noon still shows a lobe; cap low-sun extremes.
-  const cappedM = Math.min(Math.max(lengthM, radiusM * 1.25), 80);
-
+  const radiusFt = obstruction.radius_ft != null && obstruction.radius_ft > 0
+    ? obstruction.radius_ft : effectiveObstructionRadiusFt(obstruction);
+  const radiusM = radiusFt * FT_TO_M;
   const mapPath = shadowStadiumLatLngs({
     lat: obstruction.lat,
     lng: obstruction.lng,
-    lengthM: cappedM,
+    lengthM,
     shadowBearingDeg,
     radiusM,
   });
@@ -241,6 +242,7 @@ export type PanelShadeResult = {
 export type ShadowAnalysisResult = {
   sampleAt: Date;
   sun: SunPose;
+  usableDaylight: boolean;
   panelShades: PanelShadeResult[];
   meanShadeFraction: number;
   shadeFreeFraction: number;
@@ -277,13 +279,14 @@ export function analyzePanelShadows(opts: {
     plantRoofHeightAglFt = 0,
   } = opts;
   const sun = sunPoseAt(date, latitudeDeg, longitudeDeg);
+  const usableDaylight = sun.altitudeDeg > MIN_SHADOW_SUN_ALTITUDE_DEG;
   const disclaimer =
-    "Planning estimate — roof-plane shadow from plant height + object height (tank above roof / tree AGL). Not a certified shading report.";
+    "Estimated shade on a level panel plane. Objects use a circular footprint. Check positions, heights and widths on site.";
 
   const countCasts = () => {
     let casting = 0;
     let skipped = 0;
-    if (sun.altitudeDeg > 1) {
+    if (usableDaylight) {
       for (const obstruction of obstructions) {
         if (
           obstructionShadowPolygon(
@@ -308,6 +311,7 @@ export function analyzePanelShadows(opts: {
     return {
       sampleAt: date,
       sun,
+      usableDaylight,
       panelShades: [],
       meanShadeFraction: 0,
       shadeFreeFraction: 1,
@@ -319,8 +323,7 @@ export function analyzePanelShadows(opts: {
     };
   }
 
-  if (sun.altitudeDeg <= 1) {
-    const panelShades = panels.map((p) => ({ panelId: p.id, shadeFraction: 1 }));
+  if (!usableDaylight) {
     let totalSqm = 0;
     for (const p of panels) {
       const f = panelFeature(p);
@@ -329,12 +332,13 @@ export function analyzePanelShadows(opts: {
     return {
       sampleAt: date,
       sun,
-      panelShades,
-      meanShadeFraction: 1,
+      usableDaylight,
+      panelShades: [],
+      meanShadeFraction: 0,
       shadeFreeFraction: 0,
       shadeFreePanelSqft: 0,
       totalPanelSqft: totalSqm * 10.7639104167,
-      shadedPanelCount: panels.length,
+      shadedPanelCount: 0,
       castingObstructionCount: 0,
       skippedObstructionCount: obstructions.length,
       disclaimer,
@@ -413,6 +417,7 @@ export function analyzePanelShadows(opts: {
   return {
     sampleAt: date,
     sun,
+    usableDaylight,
     panelShades,
     meanShadeFraction: Math.round(meanShadeFraction * 1000) / 1000,
     shadeFreeFraction: Math.round((1 - meanShadeFraction) * 1000) / 1000,
@@ -440,62 +445,6 @@ export function formatShadowAnalysisNote(
   ).slice(0, 1000);
 }
 
-/**
- * Rough annual generation loss from mean shade across the six IST solstice samples.
- * Planning only — not bankable.
- */
-export function estimateAnnualShadeLoss(opts: {
-  panels: PlacedPanel[];
-  obstructions: SiteObstruction[];
-  latitudeDeg: number;
-  longitudeDeg: number;
-  plantRoofHeightAglFt?: number;
-  unshadedAnnualKwh: number;
-}): {
-  meanShadeFraction: number;
-  annualLossKwh: number;
-  shadedAnnualKwh: number;
-  sampleCount: number;
-  note: string;
-} {
-  const unshaded = Math.max(0, opts.unshadedAnnualKwh);
-  if (opts.panels.length === 0 || unshaded <= 0) {
-    return {
-      meanShadeFraction: 0,
-      annualLossKwh: 0,
-      shadedAnnualKwh: unshaded,
-      sampleCount: 0,
-      note: "Place panels and enable yield estimate to see annual shade loss.",
-    };
-  }
-
-  let sum = 0;
-  for (const preset of SHADOW_SOLSTICE_PRESETS) {
-    const sample = analyzePanelShadows({
-      panels: opts.panels,
-      obstructions: opts.obstructions,
-      date: presetToDate(preset),
-      latitudeDeg: opts.latitudeDeg,
-      longitudeDeg: opts.longitudeDeg,
-      plantRoofHeightAglFt: opts.plantRoofHeightAglFt,
-    });
-    sum += sample.meanShadeFraction;
-  }
-  const meanShadeFraction =
-    Math.round((sum / SHADOW_SOLSTICE_PRESETS.length) * 1000) / 1000;
-  const annualLossKwh = Math.round(unshaded * meanShadeFraction);
-  const shadedAnnualKwh = Math.max(0, unshaded - annualLossKwh);
-  return {
-    meanShadeFraction,
-    annualLossKwh,
-    shadedAnnualKwh,
-    sampleCount: SHADOW_SOLSTICE_PRESETS.length,
-    note:
-      `≈${Math.round(meanShadeFraction * 100)}% mean shade across ${SHADOW_SOLSTICE_PRESETS.length} ` +
-      `solstice samples → ~${annualLossKwh.toLocaleString("en-IN")} kWh/yr loss (planning).`,
-  };
-}
-
 /** Canonical Dec 21 · 12 PM sample used when saving survey shadow fields. */
 export function buildSurveyShadowFields(opts: {
   panels: PlacedPanel[];
@@ -515,6 +464,7 @@ export function buildSurveyShadowFields(opts: {
     longitudeDeg: opts.longitudeDeg,
     plantRoofHeightAglFt: opts.plantRoofHeightAglFt,
   });
+  if (!analysis.usableDaylight) return null;
   return {
     shadow_free_sqft: analysis.shadeFreePanelSqft,
     shadow_analysis_note: formatShadowAnalysisNote(analysis, preset.label),
