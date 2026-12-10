@@ -104,7 +104,7 @@ export function ProposalHubDealList({
                         aria-current={active ? "true" : undefined}
                         initial={reduced ? false : { opacity: 0, x: -6 }}
                         animate={{ opacity: 1, x: 0 }}
-                        transition={{ duration: 0.25, delay: i * 0.03 }}
+                        transition={{ duration: 0.25, delay: Math.min(i, 4) * 0.03 }}
                         className={cn(
                           "proposal-hub-deal-row proposal-hub-deal-row--v2 flex w-full flex-col gap-2 rounded-xl border px-3 py-2.5 text-left transition-shadow touch-manipulation",
                           active && "proposal-hub-deal-row--active"

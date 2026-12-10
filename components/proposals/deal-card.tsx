@@ -188,7 +188,7 @@ function PipelineCard({ row, active, lang = "en", onClick, onStatusChange, delay
     <motion.article
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, delay: delay * 0.05, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.3, delay: Math.min(delay, 4) * 0.05, ease: [0.22, 1, 0.36, 1] }}
       onClick={() => onClick?.(row.id)}
       className={cn(
         "group relative flex w-[17rem] shrink-0 flex-col rounded-2xl border",
@@ -389,7 +389,7 @@ function GridCard({ row, active, lang = "en", onClick, delay = 0 }: DealCardProp
     <motion.article
       initial={{ opacity: 0, scale: 0.97 }}
       animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 0.3, delay: delay * 0.04 }}
+      transition={{ duration: 0.3, delay: Math.min(delay, 4) * 0.04 }}
       onClick={() => onClick?.(row.id)}
       className={cn(
         "group flex flex-col rounded-2xl border bg-white",
@@ -461,7 +461,7 @@ function CompactCard({ row, active, lang = "en", onClick, delay = 0 }: DealCardP
     <motion.article
       initial={{ opacity: 0, x: -6 }}
       animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.25, delay: delay * 0.03 }}
+      transition={{ duration: 0.25, delay: Math.min(delay, 4) * 0.03 }}
       onClick={() => onClick?.(row.id)}
       className={cn(
         "group flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-3",

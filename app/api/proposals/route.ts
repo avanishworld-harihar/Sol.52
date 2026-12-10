@@ -124,11 +124,17 @@ export async function GET(req: NextRequest) {
     const scope = await resolveOrgScope(req);
     const denied = denyIfStrictUnauthenticated(scope);
     if (denied) return denied;
-    const data = await listRecentProposals(500, {
+    const firstPage = req.nextUrl.searchParams.get("view") === "recent";
+    const pageSize = 40;
+    const data = await listRecentProposals(firstPage ? pageSize + 1 : 500, {
       organizationId: scope.organizationId,
       includeNullOrg: scope.includeUnscopedRows,
     });
-    return NextResponse.json({ ok: true, data }, { status: 200, headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({
+      ok: true,
+      data: firstPage ? data.slice(0, pageSize) : data,
+      ...(firstPage ? { hasMore: data.length > pageSize } : {}),
+    }, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     const message = e instanceof Error ? e.message : "list_failed";
     return NextResponse.json({ ok: false, error: message, data: [] }, { status: 500 });

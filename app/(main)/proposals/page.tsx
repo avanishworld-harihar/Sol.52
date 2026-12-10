@@ -65,24 +65,40 @@ import type { ProposalStatus } from "@/lib/proposal-status";
 import { duplicateSheetExtrasFromT, quickQuoteLabelsFromT } from "@/lib/proposal-hub-i18n";
 
 const PROPOSALS_SWR_KEY = "/api/proposals";
+const RECENT_PROPOSALS_SWR_KEY = PROPOSALS_SWR_KEY + "?view=recent";
+const EMPTY_ROWS: ProposalHubDealRow[] = [];
 
-type ListPayload = { ok?: boolean; data?: ProposalHubDealRow[] };
+type ListPayload = { ok: true; data: ProposalHubDealRow[]; hasMore?: boolean };
 
 async function fetchProposals(url: string) {
-  const r = await fetch(url, { cache: "no-store" });
-  return (await r.json()) as ListPayload;
+  const r = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(12_000) });
+  const payload = await r.json() as ListPayload;
+  if (!r.ok || payload?.ok !== true || !Array.isArray(payload.data)) {
+    throw new Error("Could not load proposals");
+  }
+  return payload;
 }
 
 export default function ProposalsHubPage() {
   const searchParams = useSearchParams();
   const dealFromUrl = searchParams.get("deal")?.trim() || null;
   const { t, locale } = useLanguage();
-  const { data, error, isLoading, mutate } = useSWR(PROPOSALS_SWR_KEY, fetchProposals, {
+  const { data, error, isLoading, mutate: mutateRecent } = useSWR(RECENT_PROPOSALS_SWR_KEY, fetchProposals, {
     revalidateOnFocus: true,
     dedupingInterval: 15_000,
+    shouldRetryOnError: false,
   });
-
-  const allRows = data?.ok && Array.isArray(data.data) ? data.data : [];
+  const { data: history, error: historyError, mutate: mutateHistory } = useSWR(
+    data?.hasMore ? PROPOSALS_SWR_KEY : null,
+    fetchProposals,
+    { revalidateOnFocus: false, dedupingInterval: 60_000, shouldRetryOnError: false }
+  );
+  const allRows = useMemo(() => {
+    if (!data?.hasMore || !history) return data?.data ?? EMPTY_ROWS;
+    const recentIds = new Set(data.data.map(row => row.id));
+    return [...data.data, ...history.data.filter(row => !recentIds.has(row.id))].slice(0, 500);
+  }, [data, history]);
+  const historyPending = data?.hasMore && !history && !historyError;
   const [showAllVersions, setShowAllVersions] = useState(false);
   const rows = useMemo(
     () => (showAllVersions ? allRows : dedupeLatestProposals(allRows)),
@@ -163,10 +179,13 @@ export default function ProposalsHubPage() {
   const [focusId, setFocusId] = useState<string | null>(null);
   const pipelineRef = useRef<HTMLElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
+  const openedDealRef = useRef<string | null>(null);
   const [pipelineVisible, setPipelineVisible] = useState(true);
 
   useEffect(() => {
-    if (dealFromUrl && filteredRows.some((r) => r.id === dealFromUrl)) {
+    if (!dealFromUrl) openedDealRef.current = null;
+    if (dealFromUrl && openedDealRef.current !== dealFromUrl && filteredRows.some(row => row.id === dealFromUrl)) {
+      openedDealRef.current = dealFromUrl;
       setFocusId(dealFromUrl);
       requestAnimationFrame(() => workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     }
@@ -220,10 +239,11 @@ export default function ProposalsHubPage() {
 
   const handleQuickQuoteCreated = useCallback(
     (id: string) => {
-      void mutate();
+      void mutateRecent();
+      void mutateHistory();
       setFocusId(id);
     },
-    [mutate]
+    [mutateRecent, mutateHistory]
   );
 
   const pipelineLabels = useMemo(
@@ -254,21 +274,18 @@ export default function ProposalsHubPage() {
   const refreshList = useCallback(
     (patch?: { id: string; proposal_status?: string; view_count?: number; last_viewed_at?: string | null }) => {
       if (patch) {
-        void mutate(
-          (current) => {
-            if (!current?.data) return current;
-            return {
-              ...current,
-              data: current.data.map((r) => (r.id === patch.id ? { ...r, ...patch } : r)),
-            };
-          },
-          { revalidate: true }
-        );
+        const apply = (current?: ListPayload) => current && ({
+          ...current,
+          data: current.data.map(row => row.id === patch.id ? { ...row, ...patch } : row),
+        });
+        void mutateRecent(apply, { revalidate: true });
+        void mutateHistory(apply, { revalidate: true });
         return;
       }
-      void mutate();
+      void mutateRecent();
+      void mutateHistory();
     },
-    [mutate]
+    [mutateRecent, mutateHistory]
   );
 
   const handleProposalSent = useCallback(
@@ -280,10 +297,11 @@ export default function ProposalsHubPage() {
 
   const handleProposalDuplicated = useCallback(
     (newProposalId: string) => {
-      void mutate();
+      void mutateRecent();
+      void mutateHistory();
       setFocusId(newProposalId);
     },
-    [mutate]
+    [mutateRecent, mutateHistory]
   );
 
   useEffect(() => {
@@ -291,10 +309,12 @@ export default function ProposalsHubPage() {
     const st = normalizeProposalStatus(focused.proposal_status);
     if (st !== "draft" && st !== "sent") return;
     const timer = window.setInterval(() => {
-      void mutate();
+      if (document.visibilityState !== "visible") return;
+      if (data?.data.some(row => row.id === focused.id)) void mutateRecent();
+      else void mutateHistory();
     }, 45_000);
     return () => window.clearInterval(timer);
-  }, [focused?.id, focused?.proposal_status, mutate]);
+  }, [focused, data, mutateRecent, mutateHistory]);
 
   const scrollToPipeline = useCallback(() => {
     pipelineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -320,7 +340,7 @@ export default function ProposalsHubPage() {
     return () => obs.disconnect();
   }, [isLoading, rows.length]);
 
-  const hasData = !isLoading && allRows.length > 0;
+  const hasData = allRows.length > 0;
   const hasFiltered = filteredRows.length > 0;
 
   return (
@@ -385,10 +405,17 @@ export default function ProposalsHubPage() {
 
       {/* ── Error ────────────────────────────────────────────────────────── */}
       {error ? (
-        <p className="proposal-hub-error mt-3 rounded-xl border p-4 text-sm font-semibold">
-          Could not load proposals.
-        </p>
+        <div role="alert" className="proposal-hub-error mt-3 flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm font-semibold">
+          <span>Could not load proposals.</span>
+          <Button size="sm" variant="outline" onClick={() => void mutateRecent()}>Retry</Button>
+        </div>
       ) : null}
+
+      {historyPending && <p role="status" className="mt-2 text-sm text-muted-foreground">Showing recent proposals. Loading older proposals…</p>}
+      {data?.hasMore && historyError && <div className="mt-2 flex items-center gap-3 text-sm" role="status">
+        <span>Older proposals could not load.</span>
+        <Button size="sm" variant="outline" onClick={() => void mutateHistory()}>Retry history</Button>
+      </div>}
 
       {/* ── Loading skeletons ────────────────────────────────────────────── */}
       {isLoading && !data ? (
@@ -410,7 +437,7 @@ export default function ProposalsHubPage() {
       ) : null}
 
       {/* ── Empty state (no proposals at all) ───────────────────────────── */}
-      {!isLoading && allRows.length === 0 ? (
+      {data && !isLoading && allRows.length === 0 ? (
         <div className="mt-6">
           <HubEmptyState
             variant="no-proposals"

@@ -257,7 +257,7 @@ export async function listRecentProposals(
   opts?: { organizationId?: string | null; includeNullOrg?: boolean }
 ): Promise<ProposalListItem[]> {
   const client = rwClient();
-  if (!client) return [];
+  if (!client) throw new Error("Proposal database unavailable");
 
   let query = client
     .from("proposals")
@@ -265,6 +265,7 @@ export async function listRecentProposals(
       "id, customer_name, generated_at, system_kw, lead_id, panel_brand, annual_saving_inr, proposal_status, preset_id, location, view_count, last_viewed_at, proposal_pricing(final_amount_inr)"
     )
     .order("generated_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(limit);
   if (opts?.organizationId) {
     query = opts.includeNullOrg
@@ -273,12 +274,17 @@ export async function listRecentProposals(
   }
   const { data, error } = await query;
   if (error) {
+    if (!["42703", "PGRST204"].includes(error.code)) {
+      console.warn("[proposals-store] listRecentProposals:", error.message);
+      throw new Error("Could not load stored proposals");
+    }
     let fallbackQ = client
       .from("proposals")
       .select(
         "id, customer_name, generated_at, system_kw, lead_id, panel_brand, annual_saving_inr, location, proposal_pricing(final_amount_inr)"
       )
       .order("generated_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(limit);
     if (opts?.organizationId) {
       fallbackQ = opts.includeNullOrg
@@ -288,7 +294,7 @@ export async function listRecentProposals(
     const { data: fallback, error: err2 } = await fallbackQ;
     if (err2 || !fallback) {
       console.warn("[proposals-store] listRecentProposals:", error.message);
-      return [];
+      throw new Error("Could not load stored proposals");
     }
     return (fallback as Record<string, unknown>[]).map((r) =>
       mapProposalListRow({ ...r, proposal_status: "draft" })
