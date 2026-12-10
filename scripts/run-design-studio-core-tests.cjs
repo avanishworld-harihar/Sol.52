@@ -258,4 +258,13 @@ for (const scenario of scenarios) {
     obstructions: [obstruction] }).shadedPanelCount, 0, "night must not flag panels as obstructed");
   console.log(scenario.name + ": shadow, clear and night checks passed");
 }
+const { opticalReleaseAction } = require("../components/site-layout/core/optical-gesture.ts");
+const restingPointer = { cancelled: false, placingPoint: false, moved: false, panelHit: false, roofCorner: false, clearOnUp: false };
+assert.equal(opticalReleaseAction({ ...restingPointer, placingPoint: true, clearOnUp: true }), "place");
+assert.equal(opticalReleaseAction({ ...restingPointer, panelHit: true }), "none", "a selected locked panel stays selected");
+assert.equal(opticalReleaseAction({ ...restingPointer, moved: true, roofCorner: true }), "move_corner");
+assert.equal(opticalReleaseAction({ ...restingPointer, moved: true }), "none", "a pan cannot add a drawing point");
+assert.equal(opticalReleaseAction({ ...restingPointer, placingPoint: true, cancelled: true }), "none");
+assert.equal(opticalReleaseAction(restingPointer), "map_click");
+
 console.log("design-studio-core-tests: ok");

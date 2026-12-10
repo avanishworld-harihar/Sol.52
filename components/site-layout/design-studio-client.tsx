@@ -1,5 +1,6 @@
 "use client";
 
+import { opticalReleaseAction } from "./core/optical-gesture";
 import { DesignStudioSitePreview } from "@/components/site-layout/design-studio-site-preview";
 import { siteFeatureLights, siteFeatureSchema, type SiteCoordinate } from "@/lib/design-studio-site-feature";
 import {
@@ -427,6 +428,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     moved: boolean;
     /** Empty-space drag pans the map under CSS optical magnify. */
     mapPan: boolean;
+    roofCorner: { section: number; vertex: number } | null;
     panelDrag: {
       primaryId: string;
       footprints: Record<string, PlacedPanel["footprint_geojson"]>;
@@ -1233,7 +1235,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
             const dx =
               (latLng.lng() - first.lng) * 111_320 * Math.cos((first.lat * Math.PI) / 180);
             const dy = (latLng.lat() - first.lat) * 110_540;
-            if (Math.hypot(dx, dy) <= metersPerPixel * SNAP_CLOSE_PX) {
+            if (Math.hypot(dx, dy) <= metersPerPixel * SNAP_CLOSE_PX / Math.max(1, mapExtraScaleRef.current)) {
               finishDrawingRef.current?.();
               return;
             }
@@ -3607,34 +3609,17 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     const map = mapRef.current;
     if (!map || !window.google?.maps) return null;
     const overlayProj = projectionOverlayRef.current?.getProjection();
-    if (overlayProj) {
-      const ll = overlayProj.fromContainerPixelToLatLng(new google.maps.Point(mapX, mapY));
-      if (ll) return ll;
-    }
-    const mapProj = map.getProjection();
-    const bounds = map.getBounds();
-    if (mapProj && bounds) {
-      const tileScale = Math.pow(2, map.getZoom() ?? 0);
-      const topRight = mapProj.fromLatLngToPoint(bounds.getNorthEast());
-      const bottomLeft = mapProj.fromLatLngToPoint(bounds.getSouthWest());
-      if (topRight && bottomLeft) {
-        return mapProj.fromPointToLatLng(
-          new google.maps.Point(mapX / tileScale + bottomLeft.x, mapY / tileScale + topRight.y)
-        );
-      }
-    }
-    // Last resort: linear bounds (heading ~0).
-    if (bounds) {
-      const mapDiv = map.getDiv();
-      const w = mapDiv.clientWidth || 1;
-      const h = mapDiv.clientHeight || 1;
-      const ne = bounds.getNorthEast();
-      const sw = bounds.getSouthWest();
-      const lat = ne.lat() - (mapY / h) * (ne.lat() - sw.lat());
-      const lng = sw.lng() + (mapX / w) * (ne.lng() - sw.lng());
-      return new google.maps.LatLng(lat, lng);
-    }
-    return null;
+    const center = map.getCenter();
+    if (!overlayProj || !center) return null;
+    const anchor = overlayProj.fromLatLngToDivPixel(center);
+    if (!anchor) return null;
+    const div = map.getDiv();
+    // Maps' container pixel conversions account for the transformed DOM
+    // bounds. Pane offsets relative to the map center stay in layout pixels.
+    return overlayProj.fromDivPixelToLatLng(new google.maps.Point(
+      anchor.x + mapX - div.clientWidth / 2,
+      anchor.y + mapY - div.clientHeight / 2
+    ));
   }, []);
 
   const clientToLatLngOptical = useCallback(
@@ -3675,22 +3660,15 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     if (!map || !window.google?.maps) return null;
 
     const overlayProj = projectionOverlayRef.current?.getProjection();
-    if (overlayProj) {
-      const p = overlayProj.fromLatLngToContainerPixel(new google.maps.LatLng(lat, lng));
-      if (p) return { x: p.x, y: p.y };
-    }
-
-    const mapProj = map.getProjection();
-    const bounds = map.getBounds();
-    if (!mapProj || !bounds) return null;
-    const tileScale = Math.pow(2, map.getZoom() ?? 0);
-    const topRight = mapProj.fromLatLngToPoint(bounds.getNorthEast());
-    const bottomLeft = mapProj.fromLatLngToPoint(bounds.getSouthWest());
-    const world = mapProj.fromLatLngToPoint(new google.maps.LatLng(lat, lng));
-    if (!topRight || !bottomLeft || !world) return null;
+    const center = map.getCenter();
+    if (!overlayProj || !center) return null;
+    const anchor = overlayProj.fromLatLngToDivPixel(center);
+    const projected = overlayProj.fromLatLngToDivPixel(new google.maps.LatLng(lat, lng));
+    if (!anchor || !projected) return null;
+    const div = map.getDiv();
     return {
-      x: (world.x - bottomLeft.x) * tileScale,
-      y: (world.y - topRight.y) * tileScale,
+      x: div.clientWidth / 2 + projected.x - anchor.x,
+      y: div.clientHeight / 2 + projected.y - anchor.y,
     };
   }, []);
 
@@ -3711,7 +3689,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   }, []);
 
   const findPanelAtClient = useCallback(
-    (clientX: number, clientY: number) => {
+    (clientX: number, clientY: number, touch: boolean) => {
       const layout = clientToLayoutPixel(clientX, clientY);
       if (!layout) {
         const latLng = clientToLatLngOptical(clientX, clientY);
@@ -3745,7 +3723,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       };
 
       const panels = placedPanelsRef.current;
-      let nearest: { panel: PlacedPanel; dist: number } | null = null;
+      let nearEdge: { panel: PlacedPanel; distance: number } | null = null;
 
       for (let i = panels.length - 1; i >= 0; i -= 1) {
         const panel = panels[i]!;
@@ -3778,40 +3756,18 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           return panel;
         }
 
-        // 2) Inflated screen bbox (~28px) for fat-finger / iPad edge taps
-        const pad = 28;
-        if (
-          clientX >= minX - pad &&
-          clientX <= maxX + pad &&
-          clientY >= minY - pad &&
-          clientY <= maxY + pad
-        ) {
-          return panel;
-        }
-
-        const c = footprintCentroid(panel.footprint_geojson);
-        if (c) {
-          const sc = toScreen(c.lat, c.lng);
-          if (sc) {
-            const dist = Math.hypot(sc.x - clientX, sc.y - clientY);
-            if (!nearest || dist < nearest.dist) nearest = { panel, dist };
-          }
+        // Only fall back after checking every exact hit. Nearby panels often
+        // occupy the same touch target at high zoom.
+        if (touch) {
+          const dx = Math.max(minX - clientX, clientX - maxX, 0);
+          const dy = Math.max(minY - clientY, clientY - maxY, 0);
+          const distance = Math.hypot(dx, dy);
+          if (distance <= 12 && (!nearEdge || distance < nearEdge.distance)) nearEdge = { panel, distance };
         }
       }
 
-      // 3) Nearest panel centroid within 64 screen px (iPad touch)
-      if (nearest && nearest.dist <= 64) {
-        return nearest.panel;
-      }
-
-      // 4) Geographic fallback via remapped LatLng
       const latLng = layoutPixelToLatLng(layout.x, layout.y);
-      if (latLng) {
-        const geoHit = findPanelAtLatLng(latLng);
-        if (geoHit) return geoHit;
-      }
-
-      return nearest && nearest.dist <= 80 ? nearest.panel : null;
+      return (latLng ? findPanelAtLatLng(latLng) : null) ?? nearEdge?.panel ?? null;
     },
     [clientToLatLngOptical, clientToLayoutPixel, findPanelAtLatLng, latLngToLayoutPoint, layoutPixelToLatLng]
   );
@@ -3852,7 +3808,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
 
   const handleOpticalPointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (mapExtraScaleRef.current <= 1) return;
+      if (mapExtraScaleRef.current <= 1 || event.button !== 0) return;
       /**
        * One-finger owns select/pan/drag. Clear stale pinch-hijack lock (iPad often
        * leaves this true after gestureend, which blocked all taps/pans).
@@ -3874,7 +3830,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
 
       if (mobileViewOnlyRef.current) {
         // View-only: allow select / deselect for inspect, never drag or place.
-        const hit = findPanelAtClient(event.clientX, event.clientY);
+        const hit = findPanelAtClient(event.clientX, event.clientY, event.pointerType === "touch");
         if (hit) {
           setSelectedPanelIds([hit.id]);
         } else if (selectedPanelIdsRef.current.length > 0) {
@@ -3906,15 +3862,30 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       } | null = null;
       let clearOnUp = false;
       let mapPan = false;
+      let panelHit = false;
 
-      if (addObstructionRef.current) {
-        // Place on pointer up via remapped latLng.
-      } else if (tool === "place_panel") {
-        // Place on pointer up.
-      } else if (tool === "select" || tool === "move_group" || tool == null) {
-        const hit = findPanelAtClient(event.clientX, event.clientY);
+      const placingPoint = !!addObstructionRef.current || placingLabelRef.current ||
+        tool === "place_panel" || mapRef.current?.get("sol52DrawingRoof") === true;
+      let roofCorner: { section: number; vertex: number } | null = null;
+      if (!placingPoint && !roofLockedRef.current) {
+        const section = activeRoofIndexRef.current;
+        const path = roofPolygonsRef.current[section]?.getPath();
+        let nearest = event.pointerType === "touch" ? 20 : 10;
+        path?.forEach((position, vertex) => {
+          const projected = latLngToLayoutPoint(position.lat(), position.lng());
+          if (!projected) return;
+          const distance = Math.hypot(projected.x - layout.x, projected.y - layout.y) * layout.scale;
+          if (distance > nearest) return;
+          nearest = distance;
+          roofCorner = { section, vertex };
+        });
+      }
+
+      if (!placingPoint && !roofCorner && (tool === "select" || tool === "move_group" || tool == null)) {
+        const hit = findPanelAtClient(event.clientX, event.clientY, event.pointerType === "touch");
 
         if (hit) {
+          panelHit = true;
           const selected = selectedPanelIdsRef.current;
           const ids =
             selected.includes(hit.id) && selected.length > 0
@@ -3935,7 +3906,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           } else {
             setSelectedPanelIds(ids);
           }
-          if (!hit.is_locked && ids.length > 0) {
+          if (!hit.is_locked && !event.shiftKey && ids.length > 0) {
             const footprints: Record<string, PlacedPanel["footprint_geojson"]> = {};
             for (const item of placedPanelsRef.current) {
               if (ids.includes(item.id)) {
@@ -3966,6 +3937,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         startLayoutY: layout.y,
         moved: false,
         mapPan,
+        roofCorner,
         panelDrag,
         clearOnUp,
       };
@@ -3992,6 +3964,12 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           return;
         }
 
+        if (drag.roofCorner && drag.moved) {
+          const { vertex } = drag.roofCorner;
+          const position = clientToLatLngOptical(moveEvent.clientX, moveEvent.clientY);
+          if (position) roofEditMarkersRef.current[vertex]?.setPosition(position);
+          return;
+        }
         if (!drag.panelDrag || !drag.moved) return;
         const cur = clientToLayoutPixel(moveEvent.clientX, moveEvent.clientY);
         if (!cur) return;
@@ -4018,6 +3996,31 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
         }
 
         const panelDrag = drag.panelDrag;
+        const action = opticalReleaseAction({
+          cancelled: upEvent.type === "pointercancel",
+          placingPoint,
+          moved: drag.moved,
+          panelHit,
+          roofCorner: !!drag.roofCorner,
+          clearOnUp: drag.clearOnUp,
+        });
+        if (upEvent.type === "pointercancel") {
+          if (panelDrag) setPlacedPanels((current) => [...current]);
+          if (drag.roofCorner) refreshRoofEditMarkersRef.current();
+          return;
+        }
+        if (drag.roofCorner) {
+          if (action === "move_corner") {
+            const position = clientToLatLngOptical(upEvent.clientX, upEvent.clientY);
+            const { section, vertex } = drag.roofCorner;
+            const path = roofPolygonsRef.current[section]?.getPath();
+            if (position && path && vertex < path.getLength()) {
+              path.setAt(vertex, position);
+            }
+            refreshRoofEditMarkersRef.current();
+          }
+          return;
+        }
         if (panelDrag && drag.moved) {
           const cur = clientToLayoutPixel(upEvent.clientX, upEvent.clientY);
           const delta = cur
@@ -4075,25 +4078,21 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
           return;
         }
 
-        // Place tools: use final pointer position even if the hand moved a few px
-        // (moved>5 used to skip tank/tree placement under optical magnify).
-        const latLng = clientToLatLngOptical(upEvent.clientX, upEvent.clientY);
-        const type = addObstructionRef.current;
-        if (type) {
-          if (latLng) studioClickRef.current?.(latLng);
-          return;
-        }
-        if (studioToolRef.current === "place_panel") {
-          if (latLng) placePanelRef.current?.(latLng);
-          return;
-        }
-
-        if (!drag.moved) {
-          // Selection already applied on pointer down.
-          if (panelDrag) return;
-          if (drag.clearOnUp) {
-            setSelectedPanelIds([]);
+        // The magnify overlay replaces Google Maps' click event. Route every
+        // placement and drawing tool through the same map click handler.
+        if (action === "place" || action === "map_click") {
+          const latLng = clientToLatLngOptical(upEvent.clientX, upEvent.clientY);
+          if (latLng) {
+            if (!placingPoint && !roofLockedRef.current && currentRoofRef.current) {
+              const hit = point([latLng.lng(), latLng.lat()]);
+              const section = roofGeometryToPolygons(currentRoofRef.current)
+                .findIndex((roof) => booleanPointInPolygon(hit, polygon(roof.coordinates)));
+              if (section >= 0) selectRoofSection(section);
+            }
+            studioClickRef.current?.(latLng);
           }
+        } else if (action === "clear_selection") {
+          setSelectedPanelIds([]);
         }
       };
 
@@ -4114,8 +4113,10 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       clientToLatLngOptical,
       clientToLayoutPixel,
       findPanelAtClient,
+      latLngToLayoutPoint,
       layoutDeltaToLatLngDelta,
       pushPanelHistory,
+      selectRoofSection,
     ]
   );
 
@@ -4797,7 +4798,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                 style={{
                   touchAction: "none",
                   cursor:
-                    pendingObstruction || studioTool === "place_panel" ? "crosshair" : "grab",
+                    pendingObstruction || drawingRoof || placingLabel || studioTool === "place_panel" ? "crosshair" : "grab",
                 }}
                 onPointerDown={handleOpticalPointerDown}
               />
