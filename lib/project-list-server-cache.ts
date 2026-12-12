@@ -17,7 +17,7 @@ const readLegacyOrganization = unstable_cache(async () => {
 export const readLegacyActiveProjects = unstable_cache(async (includeProposalFallback: boolean) => {
   const organizationId = await readLegacyOrganization();
   return listProjects({ organizationId, includeNullOrg: true, view: "active", limit: 5000, includeProposalFallback });
-}, ["legacy-active-projects-v3"], { tags: [legacyActiveProjectsTag], revalidate: 300 });
+}, ["legacy-active-projects-v4"], { tags: [legacyActiveProjectsTag], revalidate: 300 });
 
 export function invalidateLegacyActiveProjects() {
   if (!isAuthSystemEnabled()) revalidateTag(legacyActiveProjectsTag);

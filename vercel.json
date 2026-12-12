@@ -1,4 +1,9 @@
 {
+  "functions": {
+    "app/api/projects/list/route.ts": {
+      "regions": ["sin1"]
+    }
+  },
   "crons": [
     {
       "path": "/api/equipment-library/sync",
