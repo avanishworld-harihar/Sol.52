@@ -41,7 +41,6 @@ import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { preload } from "react-dom";
 import useSWR, { useSWRConfig } from "swr";
 import { useAppSession } from "@/hooks/use-app-session";
 
@@ -761,11 +760,6 @@ function ProjectsBoard() {
       )}
     </>
   );
-}
-
-export function ProjectListPreload({ href }: { href: string }) {
-  preload(href, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "high" });
-  return null;
 }
 
 export function ProjectsBoardPage() {

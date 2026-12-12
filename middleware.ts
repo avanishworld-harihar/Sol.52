@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ADMIN_COOKIE_NAME, isAdminEnabled } from "@/lib/admin-access";
 import { APP_SESSION_COOKIE, isAuthLoginRequired, isAuthSystemEnabled } from "@/lib/auth/constants";
+import { buildProjectBoardListUrl } from "@/lib/project-list-utils";
 
 function isAdminPath(pathname: string): boolean {
   return pathname.startsWith("/admin");
@@ -119,7 +120,12 @@ export function middleware(req: NextRequest) {
     }
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  if (req.method === "GET" && req.nextUrl.pathname === "/projects" && !req.headers.has("rsc")) {
+    const listUrl = buildProjectBoardListUrl(req.nextUrl.searchParams);
+    response.headers.append("Link", `<${listUrl}>; rel=preload; as=fetch; crossorigin=anonymous; fetchpriority=high`);
+  }
+  return response;
 }
 
 export const config = {
