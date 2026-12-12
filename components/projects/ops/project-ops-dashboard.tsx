@@ -9,7 +9,6 @@ import { ProjectOpsUrgentList } from "@/components/projects/ops/project-ops-urge
 import { ProjectOpsReports } from "@/components/projects/ops/project-ops-reports";
 import type { ProjectDashboardStats, ProjectListItem } from "@/lib/project-api-client";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
 
 function OpsDashboardBody({
   stats,
@@ -47,33 +46,15 @@ export function ProjectOpsDashboard({
   stats,
   projects,
   loading,
-  onOpenChange,
   className,
   onPendingCollectionClick,
 }: {
   stats: ProjectDashboardStats | null | undefined;
   projects: ProjectListItem[] | null | undefined;
   loading?: boolean;
-  onOpenChange?: (open: boolean) => void;
   className?: string;
   onPendingCollectionClick?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className={cn("rounded-xl border bg-background p-3", className)}
-      onToggle={event => {
-        const expanded = event.currentTarget.open;
-        setOpen(expanded);
-        onOpenChange?.(expanded);
-      }}>
-      <summary className="cursor-pointer text-sm font-semibold">Performance and collections</summary>
-      {open && (
-        <div className="mt-3">
-          {loading && !stats ? <ProjectOpsDashboardSkeleton /> : (
-            <OpsDashboardBody stats={stats} projects={projects} onPendingCollectionClick={onPendingCollectionClick} />
-          )}
-        </div>
-      )}
-    </details>
-  );
+  if (loading && !stats) return <ProjectOpsDashboardSkeleton />;
+  return <OpsDashboardBody stats={stats} projects={projects} className={className} onPendingCollectionClick={onPendingCollectionClick} />;
 }

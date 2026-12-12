@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 import { getTaskTemplatesForStage } from "@/lib/project-task-templates";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
@@ -222,6 +223,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
       }
       if (error?.code === "PGRST202") return NextResponse.json({ ok: false, error: "Separate site orders require database migration 109." }, { status: 503 });
       if (error) return NextResponse.json({ ok: false, error: error.code === "P0001" ? error.message : "Could not confirm the project order." }, { status: error.code === "P0001" ? 409 : 503 });
+      invalidateLegacyActiveProjects();
       acceptedProjectId = data;
     }
 

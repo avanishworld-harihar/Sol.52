@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 /**
  * POST /api/projects/[id]/advance-stage
  *
@@ -163,6 +164,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
       });
     }
 
+    invalidateLegacyActiveProjects();
     return NextResponse.json(
       { ok: true, data },
       { headers: { "Cache-Control": "no-store" } }

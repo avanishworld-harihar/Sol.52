@@ -8,8 +8,6 @@ import { ProjectListFiltersBar } from "@/components/projects/project-list-filter
 import { ProjectListPagination } from "@/components/projects/project-list-pagination";
 import { ProjectListSkeleton } from "@/components/projects/project-list-skeleton";
 import { ProjectListTable } from "@/components/projects/project-list-table";
-import { ProjectOpsDashboard } from "@/components/projects/ops/project-ops-dashboard";
-import { OutstandingCollectionsSheet } from "@/components/money/outstanding-collections-sheet";
 import { FloatingLabelInput, FloatingLabelSelect } from "@/components/ui/floating-label-input";
 import { HelpHint } from "@/components/ui/help-hint";
 import { Card, CardContent } from "@/components/ui/card";
@@ -42,11 +40,15 @@ import { buildCustomerLeadEditHref } from "@/lib/customer-lead-edit-url";
 import { buildProposalEditHref } from "@/lib/proposal-edit-url";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent } from "react";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import useSWR, { useSWRConfig } from "swr";
 import { useAppSession } from "@/hooks/use-app-session";
+
+const ProjectOpsDashboard = dynamic(() => import("@/components/projects/ops/project-ops-dashboard").then(module => module.ProjectOpsDashboard), { loading: () => <p role="status">Loading performance…</p> });
+const OutstandingCollectionsSheet = dynamic(() => import("@/components/money/outstanding-collections-sheet").then(module => module.OutstandingCollectionsSheet));
 
 type ProjectsView = "active" | "completed" | "drafts" | "archived";
 
@@ -608,13 +610,19 @@ function ProjectsBoard() {
           </>
         ) : null}
         <WorkspaceStaggerItem>
-          <ProjectOpsDashboard
-            stats={opsStats}
-            projects={view === "active" ? listRows : undefined}
-            loading={performanceOpen && opsStatsLoading}
-            onOpenChange={setPerformanceOpen}
-            onPendingCollectionClick={() => setCollectionsOpen(true)}
-          />
+          <details className="rounded-xl border bg-background p-3" onToggle={event => setPerformanceOpen(event.currentTarget.open)}>
+            <summary className="cursor-pointer text-sm font-semibold">Performance and collections</summary>
+            {performanceOpen && (
+              <div className="mt-3">
+                <ProjectOpsDashboard
+                  stats={opsStats}
+                  projects={view === "active" ? listRows : undefined}
+                  loading={opsStatsLoading}
+                  onPendingCollectionClick={() => setCollectionsOpen(true)}
+                />
+              </div>
+            )}
+          </details>
         </WorkspaceStaggerItem>
       </WorkspacePage>
 
@@ -768,14 +776,16 @@ function ProjectsBoard() {
         </div>
       ) : null}
 
-      <OutstandingCollectionsSheet
-        open={collectionsOpen}
-        onClose={closeCollections}
-        rows={collectionsPayload?.collections ?? []}
-        totalPendingInr={collectionsPayload?.total_pending_inr ?? 0}
-        projectCount={collectionsPayload?.projects_with_balance_count ?? 0}
-        loading={collectionsLoading}
-      />
+      {collectionsOpen && (
+        <OutstandingCollectionsSheet
+          open={collectionsOpen}
+          onClose={closeCollections}
+          rows={collectionsPayload?.collections ?? []}
+          totalPendingInr={collectionsPayload?.total_pending_inr ?? 0}
+          projectCount={collectionsPayload?.projects_with_balance_count ?? 0}
+          loading={collectionsLoading}
+        />
+      )}
     </>
   );
 }

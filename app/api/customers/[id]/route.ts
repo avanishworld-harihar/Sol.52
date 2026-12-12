@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 import { NextRequest, NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
@@ -231,6 +232,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
           }
         })(),
       ]);
+      invalidateLegacyActiveProjects();
       return NextResponse.json({ ok: true, data: mapCustomerRow(updated) });
     }
 
@@ -301,6 +303,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
       eventType: "lead_edited",
       meta: { fields: changedFields },
     });
+    invalidateLegacyActiveProjects();
     return NextResponse.json({ ok: true, data: mapCustomerRow(updatedRow) });
   } catch (error) {
     const message =
@@ -449,6 +452,7 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx) {
       );
     }
 
+    invalidateLegacyActiveProjects();
     return NextResponse.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Delete failed";

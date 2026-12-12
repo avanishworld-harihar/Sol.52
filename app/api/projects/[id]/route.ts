@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 /**
  * GET  /api/projects/[id]  — Full project detail with joins + computed health
  * PATCH /api/projects/[id] — Update project fields (Phase 3 + legacy)
@@ -213,6 +214,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
       });
     }
 
+    invalidateLegacyActiveProjects();
     return NextResponse.json(
       { ok: true, data },
       { headers: { "Cache-Control": "no-store" } }

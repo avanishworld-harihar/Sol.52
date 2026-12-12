@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { listPipelineProjects, upsertPipelineProject } from "@/lib/supabase";
 import { z } from "zod";
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
     if (!row) {
       return NextResponse.json({ ok: false, error: "db_unavailable" }, { status: 503 });
     }
+    invalidateLegacyActiveProjects();
     return NextResponse.json({ ok: true, data: row }, { status: 200 });
   } catch (e) {
     const message =

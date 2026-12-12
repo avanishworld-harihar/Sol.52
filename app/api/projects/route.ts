@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 /**
  * POST /api/projects — Create a new Phase 3 project.
  *
@@ -155,6 +156,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    invalidateLegacyActiveProjects();
     return NextResponse.json(
       { ok: true, data: project },
       { status: 201, headers: { "Cache-Control": "no-store" } }

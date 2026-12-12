@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseAdmin } from "@/lib/supabase-admin";
@@ -110,6 +111,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx) {
       });
     }
 
+    invalidateLegacyActiveProjects();
     return NextResponse.json({
       ok: true,
       data,

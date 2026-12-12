@@ -1,3 +1,4 @@
+import { invalidateLegacyActiveProjects } from "@/lib/project-list-server-cache";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { deletePipelineProject, patchPipelineProject } from "@/lib/supabase";
@@ -68,6 +69,7 @@ export async function PATCH(req: NextRequest, ctx: RouteCtx) {
     if (!row) {
       return NextResponse.json({ ok: false, error: "db_unavailable" }, { status: 503 });
     }
+    invalidateLegacyActiveProjects();
     return NextResponse.json(
       { ok: true, data: row },
       { headers: { "Cache-Control": "no-store" } }
@@ -104,6 +106,7 @@ export async function DELETE(req: NextRequest, ctx: RouteCtx) {
       }
       return NextResponse.json({ ok: false, error: result.reason }, { status: 400 });
     }
+    invalidateLegacyActiveProjects();
     return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Delete failed";
