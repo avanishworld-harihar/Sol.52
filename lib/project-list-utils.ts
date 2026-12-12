@@ -230,8 +230,9 @@ export function buildProjectBoardListUrl(
   params: URLSearchParams,
   view = resolveView(params.get("view")),
   filters = readFiltersFromParams(params),
+  initial = true,
 ): string {
-  return buildProjectListUrl({
+  const url = buildProjectListUrl({
     view,
     stage: view === "active" && filters.stage !== "all" ? filters.stage : null,
     paged: true,
@@ -243,4 +244,5 @@ export function buildProjectBoardListUrl(
     pageSize: filters.pageSize,
     owner: params.get("owner") === "unassigned" ? "unassigned" : null,
   });
+  return initial && view === "active" && filters.sort !== "value" ? url + "&initial=1" : url;
 }

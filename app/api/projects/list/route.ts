@@ -38,9 +38,13 @@ export async function GET(req: NextRequest) {
       : "updated_at";
     const sortDir = url.searchParams.get("dir") === "asc" ? "asc" : "desc";
     const unassigned = url.searchParams.get("owner") === "unassigned";
+    // Sorting by value needs the proposal estimate before pagination.
+    const includeProposalFallback = !(paged && view === "active" && sort !== "value"
+      && url.searchParams.get("initial") === "1");
+    const readStarted = performance.now();
     const useLegacyCache = !isAuthSystemEnabled() && paged
       && view === "active" && !stage && !unassigned && offset === 0;
-    let rows = useLegacyCache ? await readLegacyActiveProjects() : null;
+    let rows = useLegacyCache ? await readLegacyActiveProjects(includeProposalFallback) : null;
     if (!rows) {
       const scope = await resolveOrgScope(req);
       const denied = denyIfStrictUnauthenticated(scope);
@@ -54,6 +58,7 @@ export async function GET(req: NextRequest) {
         view,
         limit: paged ? 5000 : limit,
         offset,
+        includeProposalFallback,
       });
     }
 
@@ -69,8 +74,14 @@ export async function GET(req: NextRequest) {
         pageSize,
       });
       return NextResponse.json(
-        { ok: true, data: { items: result.items, total: result.total, totalPages: result.totalPages, page: result.page } },
-        { headers: { "Cache-Control": "no-store" } }
+        { ok: true, data: {
+          items: result.items,
+          total: result.total,
+          totalPages: result.totalPages,
+          page: result.page,
+          needsProposalDetails: !includeProposalFallback && result.items.some(row => row.lead_id && !row.accepted_order),
+        } },
+        { headers: { "Cache-Control": "no-store", "Server-Timing": `project_list;dur=${Math.round(performance.now() - readStarted)}` } }
       );
     }
 

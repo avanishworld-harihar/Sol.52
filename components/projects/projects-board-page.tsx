@@ -18,6 +18,7 @@ import {
   fetchOutstandingCollections,
   fetchProjectDashboardStats,
   fetchProjectListPage,
+  ProjectListResponseError,
   fetchProjectViewCounts,
   patchProject,
   PROJECT_DASHBOARD_STATS_KEY,
@@ -155,8 +156,19 @@ function ProjectsBoard() {
       revalidateOnFocus: false,
       revalidateOnReconnect: true,
       dedupingInterval: 30_000,
-      shouldRetryOnError: false,
+      shouldRetryOnError: (error) => !(error instanceof ProjectListResponseError) || error.status >= 500,
+      errorRetryCount: 1,
+      errorRetryInterval: 1000,
     }
+  );
+
+  const proposalDetailsUrl = data?.needsProposalDetails
+    ? buildProjectBoardListUrl(searchParams, view, filters, false)
+    : null;
+  const { data: proposalDetails, mutate: mutateProposalDetails } = useSWR(
+    proposalDetailsUrl,
+    fetchProjectListPage,
+    { revalidateOnFocus: false, dedupingInterval: 30_000, shouldRetryOnError: false },
   );
 
   const { data: viewCounts } = useSWR(
@@ -190,7 +202,22 @@ function ProjectsBoard() {
 
   const listQuery = searchParams.toString();
   const listHref = listQuery ? "/projects?" + listQuery : "/projects";
-  const listRows = data?.items ?? [];
+  const listRows = useMemo(() => {
+    const rows = data?.items ?? [];
+    if (!proposalDetailsUrl || !proposalDetails) return rows;
+    const byId = new Map(proposalDetails.items.map(row => [row.id, row]));
+    return rows.map(row => {
+      const details = byId.get(row.id);
+      if (row.accepted_order || !details || details.updated_at !== row.updated_at) return row;
+      return {
+        ...row,
+        capacity_kw: row.capacity_kw ?? details.capacity_kw,
+        contract_amount_inr: row.contract_amount_inr ?? details.contract_amount_inr,
+        proposal_suggested_contract_inr: details.proposal_suggested_contract_inr,
+        primary_proposal_id: details.primary_proposal_id,
+      };
+    });
+  }, [data, proposalDetails, proposalDetailsUrl]);
 
   const updateFilters = useCallback(
     (patch: Partial<ProjectListFilters>) => {
@@ -277,11 +304,11 @@ function ProjectsBoard() {
   );
 
   const revalidateAllLists = useCallback(async () => {
-    await mutateList();
+    await Promise.all([mutateList(), mutateProposalDetails()]);
     await mutateGlobal(PROJECT_VIEW_SUMMARY_KEY);
     await mutateGlobal(DASHBOARD_STATS_SWR_KEY, undefined, { revalidate: true });
     await mutateGlobal(PROJECT_DASHBOARD_STATS_KEY, undefined, { revalidate: true });
-  }, [mutateGlobal, mutateList]);
+  }, [mutateGlobal, mutateList, mutateProposalDetails]);
 
   const handlePatch = useCallback(
     async (id: string, patch: ProjectListPatch) => {

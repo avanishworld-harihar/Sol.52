@@ -841,6 +841,7 @@ export async function listProjects(opts: {
   view?: "active" | "completed" | "drafts" | "archived";
   limit?: number;
   offset?: number;
+  includeProposalFallback?: boolean;
 }): Promise<ProjectDetailRow[]> {
   const client = db();
   if (!client) return [];
@@ -892,7 +893,9 @@ export async function listProjects(opts: {
 
   const rows = filterOutDemoSeedProjects(data as Record<string, unknown>[]);
   const legacyLeadIds = rows.flatMap(row => !row.accepted_order && typeof row.lead_id === "string" ? [row.lead_id] : []);
-  const proposalFallbackByLead = await readLatestProposalFallbackByLeadIds(legacyLeadIds);
+  const proposalFallbackByLead = opts.includeProposalFallback === false
+    ? {}
+    : await readLatestProposalFallbackByLeadIds(legacyLeadIds);
 
   return rows.map((row) => {
     const leads = row.leads as Record<string, unknown> | null;

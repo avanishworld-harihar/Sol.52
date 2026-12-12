@@ -218,6 +218,7 @@ export interface ProjectListPage {
   total: number;
   totalPages: number;
   page: number;
+  needsProposalDetails?: boolean;
 }
 
 export interface OutstandingCollectionRow {
@@ -400,10 +401,19 @@ export async function fetchProjectList(
   return res.ok ? (res.data ?? []) : [];
 }
 
+export class ProjectListResponseError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function fetchProjectListPage(url: string): Promise<ProjectListPage> {
-  const res = await apiRequest<ProjectListPage>(url, { headers: {}, signal: AbortSignal.timeout(12_000) });
-  if (!res.ok || !res.data) throw new Error(res.error ?? "Could not load projects");
-  return res.data;
+  const response = await fetch(url, { signal: AbortSignal.timeout(8_000) });
+  const result = await response.json().catch(() => null) as ApiResponse<ProjectListPage> | null;
+  if (!response.ok || !result?.ok || !result.data) {
+    throw new ProjectListResponseError(result?.error ?? "Could not load projects", response.status);
+  }
+  return result.data;
 }
 
 export async function fetchProjectDetail(url: string): Promise<ProjectListItem | null> {

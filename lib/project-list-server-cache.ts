@@ -14,10 +14,10 @@ const readLegacyOrganization = unstable_cache(async () => {
 
 // Single-workspace auth-off mode only. Signed-in reads check current
 // organization membership and project assignments on every request.
-export const readLegacyActiveProjects = unstable_cache(async () => {
+export const readLegacyActiveProjects = unstable_cache(async (includeProposalFallback: boolean) => {
   const organizationId = await readLegacyOrganization();
-  return listProjects({ organizationId, includeNullOrg: true, view: "active", limit: 5000 });
-}, ["legacy-active-projects-v2"], { tags: [legacyActiveProjectsTag], revalidate: 300 });
+  return listProjects({ organizationId, includeNullOrg: true, view: "active", limit: 5000, includeProposalFallback });
+}, ["legacy-active-projects-v3"], { tags: [legacyActiveProjectsTag], revalidate: 300 });
 
 export function invalidateLegacyActiveProjects() {
   if (!isAuthSystemEnabled()) revalidateTag(legacyActiveProjectsTag);
