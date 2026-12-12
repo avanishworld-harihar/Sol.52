@@ -5,9 +5,9 @@
 
 import type { ProjectHealth } from "@/lib/project-health";
 import type { ProjectListItem } from "@/lib/project-api-client";
-import { formatPipelineDisplayName } from "@/lib/supabase";
+import { formatPipelineDisplayName } from "@/lib/crm-household";
 import type { ProjectStageId } from "@/lib/project-stages";
-import { STAGE_LABELS } from "@/lib/project-stages";
+import { isProjectStageId, STAGE_LABELS } from "@/lib/project-stages";
 
 export type ProjectSortKey =
   | "updated_at"
@@ -184,4 +184,63 @@ export function buildProjectListUrl(opts: {
   params.set("limit", String(opts.limit ?? 200));
   const qs = params.toString();
   return qs ? `/api/projects/list?${qs}` : "/api/projects/list";
+}
+
+export type ProjectsView = "active" | "completed" | "drafts" | "archived";
+
+export function resolveView(raw: string | null): ProjectsView {
+  if (raw === "completed" || raw === "drafts" || raw === "archived") return raw;
+  return "active";
+}
+
+export function readFiltersFromParams(params: URLSearchParams): ProjectListFilters {
+  const stageRaw = params.get("stage");
+  const healthRaw = params.get("health");
+  const sortRaw = params.get("sort");
+  const dirRaw = params.get("dir");
+  const pageRaw = Number(params.get("page") ?? "1");
+
+  const validSorts = new Set([
+    "updated_at",
+    "name",
+    "value",
+    "stage",
+    "health",
+    "target_completion",
+  ]);
+
+  return {
+    ...DEFAULT_LIST_FILTERS,
+    search: params.get("q") ?? "",
+    stage: stageRaw && isProjectStageId(stageRaw) ? stageRaw : "all",
+    health:
+      healthRaw === "on_track" ||
+      healthRaw === "attention_needed" ||
+      healthRaw === "delayed" ||
+      healthRaw === "blocked"
+        ? (healthRaw as ProjectHealth)
+        : "all",
+    sort: validSorts.has(sortRaw ?? "") ? (sortRaw as ProjectListFilters["sort"]) : "updated_at",
+    sortDir: dirRaw === "asc" ? "asc" : "desc",
+    page: Number.isFinite(pageRaw) && pageRaw > 0 ? pageRaw : 1,
+  };
+}
+
+export function buildProjectBoardListUrl(
+  params: URLSearchParams,
+  view = resolveView(params.get("view")),
+  filters = readFiltersFromParams(params),
+): string {
+  return buildProjectListUrl({
+    view,
+    stage: view === "active" && filters.stage !== "all" ? filters.stage : null,
+    paged: true,
+    search: filters.search,
+    health: view === "active" ? filters.health : "all",
+    sort: filters.sort,
+    sortDir: filters.sortDir,
+    page: filters.page,
+    pageSize: filters.pageSize,
+    owner: params.get("owner") === "unassigned" ? "unassigned" : null,
+  });
 }

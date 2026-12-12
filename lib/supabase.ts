@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { phonesMatch, personNamesLikelySame } from "@/lib/crm-household";
+import { formatPipelineDisplayName, phonesMatch } from "@/lib/crm-household";
 import {
   buildDemoSeedLeadIdSet,
   filterOutDemoSeedLeads,
@@ -127,18 +127,7 @@ export type ListPipelineProjectsOptions = {
  * Same person (e.g. bill "Raju" + lead "Raju") → no brackets.
  * Different (e.g. bill "Ramprakash" + lead "Raju") → "Ramprakash (Raju)".
  */
-export function formatPipelineDisplayName(official: string | null, leadName: string | null): string {
-  const o = (official ?? "").trim();
-  const l = (leadName ?? "").trim();
-  if (!o && !l) return "—";
-  if (!o) return l;
-  if (!l) return o;
-  if (personNamesLikelySame(o, l)) return o;
-  const firstO = o.split(/\s+/)[0]?.toLowerCase() ?? "";
-  const firstL = l.split(/\s+/)[0]?.toLowerCase() ?? "";
-  if (firstO && firstL && firstO === firstL) return o;
-  return `${o} (${l})`;
-}
+export { formatPipelineDisplayName } from "@/lib/crm-household";
 
 /** Normalize project row → CRM lead UUID (PostgREST uses snake_case `lead_id`). */
 function projectRowLeadId(r: Record<string, unknown>): string | null {

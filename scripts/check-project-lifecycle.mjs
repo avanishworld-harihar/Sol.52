@@ -4,7 +4,7 @@ const read = (path) => readFileSync(path, "utf8");
 const listRoute = read("app/api/projects/list/route.ts");
 const store = read("lib/project-store.ts");
 const migration = read("supabase/migrations/096_project_lifecycle_integrity.sql");
-const page = read("app/(main)/projects/page.tsx");
+const page = read("components/projects/projects-board-page.tsx");
 
 const profileRoute = read("app/api/customers/[id]/route.ts");
 const checks = [
