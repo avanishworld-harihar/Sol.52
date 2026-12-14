@@ -7,7 +7,6 @@ import { buildMpAuditRows, isMpProposalContext, type MpMonthlyAuditOverride } fr
 import {
   buildAmcOptions,
   buildBom,
-  buildEmiTable,
   buildPaymentMilestones,
   buildUpiDeepLink,
   computeEnvironmentalImpact,
@@ -26,6 +25,7 @@ import {
   type EmiRow,
   type PaymentMilestone
 } from "@/lib/proposal-deck-helpers";
+import { buildProposalFinancing } from "@/lib/proposal-financing";
 import { resolveProposalCommercialPricing } from "@/lib/proposal-commercial-pricing";
 import {
   buildResidentialBomFromConfig,
@@ -72,9 +72,10 @@ export type ProposalBankDetails = {
 };
 
 export type ProposalFinanceOption = {
+  enabled?: boolean;
   /** Annual interest rate %. Default 7. */
   interestRatePct?: number;
-  /** Tenure list (years). Default [3, 5, 7]. */
+  /** Tenure list from stored proposals. Current proposals use 3, 5, 7 and 10 years. */
   tenuresYears?: number[];
   /** When the customer has chosen one tenure, mark it for highlight. */
   selectedTenureYears?: number;
@@ -325,6 +326,7 @@ export type ProposalDeckSummary = {
   bom: DeckBomItem[];
   brands: ReturnType<typeof pickBrandSet>;
   emi: EmiRow[];
+  financing?: ReturnType<typeof buildProposalFinancing>;
   paymentMilestones: PaymentMilestone[];
   amcOptions: AmcOption[];
   amcSelectedYears: 1 | 5 | 10;
@@ -701,10 +703,8 @@ export function summarizeProposalDeck(input: PremiumProposalPptInput): ProposalD
   const annualUse = MONTH_KEYS.reduce((sum, k) => sum + n(input.monthlyUnits[k]), 0);
   const coverage = annualUse > 0 ? Math.min(100, Math.round((annualGen / annualUse) * 100)) : 100;
 
-  const finance = input.financeOption ?? {};
-  const interestRatePct = Number.isFinite(finance.interestRatePct) ? Number(finance.interestRatePct) : 7;
-  const tenuresYears = finance.tenuresYears && finance.tenuresYears.length > 0 ? finance.tenuresYears : [3, 5, 7];
-  const emi = buildEmiTable(netCost, interestRatePct, tenuresYears);
+  const financing = buildProposalFinancing(input, netCost, pmSubsidy);
+  const emi = financing.rows;
 
   const paymentMilestones = buildPaymentMilestones(grossSystemCost);
   const amcOptions = buildAmcOptions(grossSystemCost, lang);
@@ -777,6 +777,7 @@ export function summarizeProposalDeck(input: PremiumProposalPptInput): ProposalD
     bom,
     brands,
     emi,
+    financing,
     paymentMilestones,
     amcOptions,
     amcSelectedYears,
@@ -1203,54 +1204,56 @@ export async function buildPremiumProposalPptBuffer(input: PremiumProposalPptInp
   });
 
   // EMI table on the right.
-  const emiX = 6.0;
-  const emiY = 2.05;
-  s3.addText(D["emi.title"].toUpperCase(), {
-    x: emiX, y: emiY, w: 3.5, h: 0.25, fontSize: 11, bold: true, color: T.blueDeep, fontFace: FONT, charSpacing: 3
-  });
-  s3.addText(`${D["emi.principal"]}: ${inr(summary.netCost)}  •  ${D["emi.rate"]}: ${input.financeOption?.interestRatePct ?? 7}% p.a.`, {
-    x: emiX, y: emiY + 0.27, w: 3.5, h: 0.22, fontSize: 9, color: T.mute, fontFace: FONT, italic: true
-  });
-  // Header row.
-  const emiTopY = emiY + 0.55;
-  const emiColWs = [0.7, 1.05, 0.9, 0.85];
-  const emiHeaders = [D["emi.tenure"], D["emi.monthlyEmi"], D["emi.totalInterest"], D["emi.totalPayable"]];
-  s3.addShape(pptx.ShapeType.rect, {
-    x: emiX, y: emiTopY, w: emiColWs.reduce((s, w) => s + w, 0), h: 0.3,
-    fill: { color: T.ink }, line: { color: T.ink, width: 0 }
-  });
-  let ecx2 = emiX;
-  emiHeaders.forEach((h, i) => {
-    s3.addText(h, {
-      x: ecx2 + 0.05, y: emiTopY, w: emiColWs[i] - 0.1, h: 0.3,
-      fontSize: 8, bold: true, color: T.white, fontFace: FONT, valign: "middle",
-      align: i === 0 ? "left" : "right"
+  if (summary.emi.length > 0) {
+    const emiX = 6.0;
+    const emiY = 2.05;
+    s3.addText(D["emi.title"].toUpperCase(), {
+      x: emiX, y: emiY, w: 3.5, h: 0.25, fontSize: 11, bold: true, color: T.blueDeep, fontFace: FONT, charSpacing: 3
     });
-    ecx2 += emiColWs[i];
-  });
-  summary.emi.forEach((row, i) => {
-    const yr = emiTopY + 0.3 + i * 0.32;
-    const selected = (input.financeOption?.selectedTenureYears ?? 0) === row.tenureYears;
+    s3.addText(`${D["emi.principal"]}: ${inr(summary.financing?.principal ?? summary.netCost)}  •  ${D["emi.rate"]}: ${summary.financing?.interestRatePct ?? 7}% p.a.`, {
+      x: emiX, y: emiY + 0.27, w: 3.5, h: 0.22, fontSize: 9, color: T.mute, fontFace: FONT, italic: true
+    });
+    // Header row.
+    const emiTopY = emiY + 0.55;
+    const emiColWs = [0.7, 1.05, 0.9, 0.85];
+    const emiHeaders = [D["emi.tenure"], D["emi.monthlyEmi"], D["emi.totalInterest"], D["emi.totalPayable"]];
     s3.addShape(pptx.ShapeType.rect, {
-      x: emiX, y: yr, w: emiColWs.reduce((s, w) => s + w, 0), h: 0.32,
-      fill: { color: selected ? T.bgGreen : i % 2 === 0 ? T.white : T.bgSoft },
-      line: { color: T.border, width: 0.4 }
+      x: emiX, y: emiTopY, w: emiColWs.reduce((s, w) => s + w, 0), h: 0.3,
+      fill: { color: T.ink }, line: { color: T.ink, width: 0 }
     });
-    let cxr = emiX;
-    const cells = [`${row.tenureYears} ${D["emi.years"]}`, `${inr(row.monthlyEmi)}/mo`, inr(row.totalInterest), inr(row.totalPayable)];
-    cells.forEach((c, j) => {
-      s3.addText(c, {
-        x: cxr + 0.05, y: yr, w: emiColWs[j] - 0.1, h: 0.32,
-        fontSize: 9, bold: j === 1 || selected, color: selected ? T.green : T.ink, fontFace: FONT,
-        valign: "middle", align: j === 0 ? "left" : "right"
+    let ecx2 = emiX;
+    emiHeaders.forEach((h, i) => {
+      s3.addText(h, {
+        x: ecx2 + 0.05, y: emiTopY, w: emiColWs[i] - 0.1, h: 0.3,
+        fontSize: 8, bold: true, color: T.white, fontFace: FONT, valign: "middle",
+        align: i === 0 ? "left" : "right"
       });
-      cxr += emiColWs[j];
+      ecx2 += emiColWs[i];
     });
-  });
-  s3.addText(`✓ ${D["emi.financeCta"]}`, {
-    x: emiX, y: emiTopY + 0.3 + summary.emi.length * 0.32 + 0.1, w: 3.5, h: 0.22,
-    fontSize: 9, bold: true, color: T.green, fontFace: FONT
-  });
+    summary.emi.forEach((row, i) => {
+      const yr = emiTopY + 0.3 + i * 0.32;
+      const selected = summary.financing?.selectedTenureYears === row.tenureYears;
+      s3.addShape(pptx.ShapeType.rect, {
+        x: emiX, y: yr, w: emiColWs.reduce((s, w) => s + w, 0), h: 0.32,
+        fill: { color: selected ? T.bgGreen : i % 2 === 0 ? T.white : T.bgSoft },
+        line: { color: T.border, width: 0.4 }
+      });
+      let cxr = emiX;
+      const cells = [`${row.tenureYears} ${D["emi.years"]}`, `${inr(row.monthlyEmi)}/mo`, inr(row.totalInterest), inr(row.totalPayable)];
+      cells.forEach((c, j) => {
+        s3.addText(c, {
+          x: cxr + 0.05, y: yr, w: emiColWs[j] - 0.1, h: 0.32,
+          fontSize: 9, bold: j === 1 || selected, color: selected ? T.green : T.ink, fontFace: FONT,
+          valign: "middle", align: j === 0 ? "left" : "right"
+        });
+        cxr += emiColWs[j];
+      });
+    });
+    s3.addText(`✓ ${D["emi.financeCta"]}`, {
+      x: emiX, y: emiTopY + 0.3 + summary.emi.length * 0.32 + 0.1, w: 3.5, h: 0.22,
+      fontSize: 9, bold: true, color: T.green, fontFace: FONT
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // SLIDE 4 — ENVIRONMENTAL — YOUR GREEN LEGACY

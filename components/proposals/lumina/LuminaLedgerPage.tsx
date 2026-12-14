@@ -1,5 +1,6 @@
 "use client";
 
+import { FinanceComparison } from "@/components/proposals/_shared/finance-comparison";
 import type { ProposalData } from "@/lib/proposal-data";
 import {
   formatInr,
@@ -38,7 +39,7 @@ function Figure({
 }
 
 export function LuminaLedgerPage({ data }: { data: ProposalData }) {
-  const { copy } = useLuminaLang();
+  const { copy, lang } = useLuminaLang();
   const gross = data.economics.grossInr;
   const subsidy = data.economics.subsidyInr;
   const net = data.economics.netInr;
@@ -81,6 +82,9 @@ export function LuminaLedgerPage({ data }: { data: ProposalData }) {
               />
             </div>
           </div>
+
+          <FinanceComparison finance={data.economics.financing} isHi={lang === "hi"} />
+
 
           {payments.length > 0 ? (
             <div className={`${styles.capSection} ${styles.capSectionPaySchedule}`}>

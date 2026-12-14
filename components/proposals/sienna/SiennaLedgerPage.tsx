@@ -1,5 +1,6 @@
 "use client";
 
+import { FinanceComparison } from "@/components/proposals/_shared/finance-comparison";
 import type { ProposalData } from "@/lib/proposal-data";
 import {
   formatInr,
@@ -12,7 +13,7 @@ import { useSiennaLang } from "./sienna-lang-context";
 import { siennaAnnualUnits } from "./sienna-live";
 
 export function SiennaLedgerPage({ data }: { data: ProposalData }) {
-  const { copy } = useSiennaLang();
+  const { copy, lang } = useSiennaLang();
   const gross = data.economics.grossInr;
   const subsidy = data.economics.subsidyInr;
   const net = data.economics.netInr;
@@ -56,6 +57,9 @@ export function SiennaLedgerPage({ data }: { data: ProposalData }) {
           </span>
         </div>
       </div>
+
+      <FinanceComparison finance={data.economics.financing} isHi={lang === "hi"} />
+
 
       {payments.length > 0 ? (
         <div className={styles.rail}>

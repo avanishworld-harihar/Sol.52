@@ -57,7 +57,7 @@ export function transformToInstitutionalModel(
     warranty_tone: warrantyTone(item.warranty),
   }));
 
-  const emi_rows = summary.emi.slice(0, 3).map((row) => ({
+  const emi_rows = summary.emi.map((row) => ({
     tenure_label: `${row.tenureYears} Years`,
     interest_inr: row.totalInterest,
     monthly_inr: row.monthlyEmi,

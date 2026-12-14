@@ -102,8 +102,9 @@ export type ProposalData = {
     monthlySavingsInr: number;
     paybackYears: number;
     lifetimeProfitInr: number;
-    /** Annual interest rate used to build emiRows (from financeOption). */
+    /** Annual interest rate used to build emiRows. */
     interestRatePct?: number;
+    financing?: NonNullable<import("@/lib/proposal-ppt").ProposalDeckSummary["financing"]>;
     emiRows: ProposalEmiRow[];
     /** 25-year compounding cumulative wealth (Canvas WealthGraph). */
     wealthJourney: ProposalWealthPoint[];

@@ -481,7 +481,7 @@ export function ZenithProposalRenderer({
           {hasFinancing ? (
             <div className={styles.sectionBlock}>
               <h3 className={styles.subTitle}>{c.pages.financing}</h3>
-              <p className={styles.lead}>{c.pages.financingLead}</p>
+              <p className={styles.lead}>{eco.interestRatePct ?? 7}% p.a. · {c.pages.financingLead}</p>
               <table className={styles.lineTable}>
                 <thead>
                   <tr>

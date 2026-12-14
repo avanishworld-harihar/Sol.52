@@ -270,8 +270,7 @@ export function computeEmi(principalInr: number, annualRatePct: number, tenureYe
     const emi = P / n;
     return { tenureYears, monthlyEmi: Math.round(emi), totalInterest: 0, totalPayable: P };
   }
-  const factor = Math.pow(1 + r, n);
-  const emi = (P * r * factor) / (factor - 1);
+  const emi = (P * r) / -Math.expm1(-n * Math.log1p(r));
   const totalPayable = emi * n;
   return {
     tenureYears,

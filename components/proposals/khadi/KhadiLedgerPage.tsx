@@ -1,5 +1,6 @@
 "use client";
 
+import { FinanceComparison } from "@/components/proposals/_shared/finance-comparison";
 import type { ProposalData } from "@/lib/proposal-data";
 import {
   formatInr,
@@ -12,7 +13,7 @@ import { useKhadiLang } from "./khadi-lang-context";
 import { khadiAnnualUnits } from "./khadi-live";
 
 export function KhadiLedgerPage({ data }: { data: ProposalData }) {
-  const { copy } = useKhadiLang();
+  const { copy, lang } = useKhadiLang();
   const gross = data.economics.grossInr;
   const subsidy = data.economics.subsidyInr;
   const net = data.economics.netInr;
@@ -62,6 +63,8 @@ export function KhadiLedgerPage({ data }: { data: ProposalData }) {
         </aside>
 
         <div className={styles.millWork}>
+          <FinanceComparison finance={data.economics.financing} isHi={lang === "hi"} />
+
           {payments.length > 0 ? (
             <div className={styles.millReceipt}>
               <h3>

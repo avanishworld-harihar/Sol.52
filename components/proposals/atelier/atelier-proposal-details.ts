@@ -1,5 +1,5 @@
 import type { ProposalData } from "@/lib/proposal-data";
-import { buildEmiTable } from "@/lib/proposal-deck-helpers";
+import { buildProposalFinancing } from "@/lib/proposal-financing";
 import type { PremiumProposalPptInput } from "@/lib/proposal-ppt";
 import type { PricingLineItem } from "@/lib/proposal-pricing-lines";
 
@@ -10,29 +10,10 @@ export {
 } from "@/lib/proposal-data/bill-display";
 
 export function atelierFinancing(quote: ProposalData["economics"], input?: PremiumProposalPptInput | null) {
-  const settings = input?.residentialConfig?.financing;
-  if (settings?.enabled === false || quote.grossInr <= 0) return null;
-
-  const rate = settings?.interestRatePct ?? input?.financeOption?.interestRatePct;
-  if (rate == null || !Number.isFinite(rate) || rate < 0) return null;
-
-  // Quote net cost is after the estimated subsidy. Model the loan before subsidy approval.
-  const costBeforeSubsidy = Math.max(0, quote.netInr + quote.subsidyInr);
-  const downPayment = Math.min(costBeforeSubsidy, Math.max(0, settings?.downPaymentInr ?? 0));
-  const principal = costBeforeSubsidy - downPayment;
-  const selected = settings?.selectedTenureYears ?? input?.financeOption?.selectedTenureYears;
-  const terms = settings?.tenuresYears ?? input?.financeOption?.tenuresYears;
-  const tenures = [...new Set([...(terms?.length ? terms : [3, 5, 7]), ...(selected ? [selected] : [])])]
-    .filter((years) => Number.isInteger(years) && years >= 1 && years <= 20)
-    .sort((a, b) => a - b);
-
-  return {
-    rate,
-    principal,
-    downPayment,
-    selected,
-    rows: principal > 0 ? buildEmiTable(principal, rate, tenures) : [],
-  };
+  const finance = quote.financing ?? buildProposalFinancing(input ?? {}, quote.netInr, quote.subsidyInr);
+  return finance.rows.length
+    ? { ...finance, rate: finance.interestRatePct, selected: finance.selectedTenureYears }
+    : null;
 }
 
 export function atelierProtectionLines(lines: PricingLineItem[] = []) {

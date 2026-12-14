@@ -25,6 +25,7 @@ export const customerProfileSchema = z
 
 export const financeOptionSchema = z
   .object({
+    enabled: z.boolean().optional(),
     interestRatePct: z.number().min(0).max(40).optional(),
     tenuresYears: z.array(z.number().int().min(1).max(20)).max(6).optional(),
     selectedTenureYears: z.number().int().min(1).max(20).optional()

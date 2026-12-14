@@ -305,7 +305,7 @@ export function AtelierRenderer({ data, installerLogoUrl, pptInput, billAuditBac
           <h3>{t("Compare monthly instalments", "मासिक किस्तों की तुलना")}</h3>
           <p className={styles.loanBasis}>
             <span>{t("Loan amount", "ऋण राशि")} <strong>{formatInr(finance.principal)}</strong></span>
-            <span>{t("Annual interest", "सालाना ब्याज")} <strong>{num(finance.rate, 2)}%</strong></span>
+            <span>{t("Annual interest", "सालाना ब्याज")} <strong>{finance.rate}%</strong></span>
             <span>{t("Down payment", "डाउन पेमेंट")} <strong>{formatInr(finance.downPayment)}</strong></span>
           </p>
           <DataTable headers={[t("Term", "अवधि"), t("Monthly EMI", "मासिक किस्त"), t("Total interest", "कुल ब्याज"), t("Total repayment", "कुल ऋण भुगतान")]}

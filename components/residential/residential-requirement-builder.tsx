@@ -8,7 +8,6 @@
 import { NumericTextInput } from "@/components/ui/numeric-text-input";
 import { cn } from "@/lib/utils";
 import {
-  estimateResidentialEmiInr,
   moduleCountForResidential,
   quoteResidentialSolar,
 } from "@/lib/residential-solar-engine";
@@ -32,7 +31,6 @@ import {
   workspaceSliderClass,
 } from "@/components/proposal/workspace-mobile-ui";
 import { persistEquipmentSelectionsFromConfig } from "@/lib/residential-equipment-presets";
-import { IndianRupee } from "lucide-react";
 
 type Props = {
   config: ResidentialProposalConfig;
@@ -40,7 +38,6 @@ type Props = {
   /** Commercial: commit plant kW without stale full-config merges. */
   onCommitPlantKw?: (kw: number) => void;
   onPlantKwEditStart?: () => void;
-  netCostInr: number;
   annualSavingInr: number;
   /** Max plant capacity kW — drives slider range. Set 1000 for commercial. */
   maxPlantKw?: number;
@@ -146,7 +143,6 @@ export function ResidentialRequirementBuilder({
   onChange,
   onCommitPlantKw,
   onPlantKwEditStart,
-  netCostInr,
   annualSavingInr,
   maxPlantKw = 50,
   segmentLabel,
@@ -157,10 +153,6 @@ export function ResidentialRequirementBuilder({
   const quote = quoteResidentialSolar(solar);
   const modules = moduleCountForResidential(solar);
   const inverterKw = solar.inverterCapacityKw ?? solar.plantCapacityKw;
-  const fin = config.financing ?? { enabled: true, interestRatePct: 10.5, selectedTenureYears: 5 };
-  const emi = fin.enabled
-    ? estimateResidentialEmiInr(netCostInr, fin.interestRatePct ?? 10.5, fin.selectedTenureYears ?? 5)
-    : 0;
   const isCommercial = variant === "commercial";
 
   // Catalog brands for brand selector
@@ -416,7 +408,7 @@ export function ResidentialRequirementBuilder({
 
       {!isCommercial ? (
       <WorkspaceOptionalFold
-        title="Home & financing"
+        title="Home options"
         hint="Roof type, budget, battery backup & loan EMI — tap to expand"
         theme="residential"
         className="mt-1"
@@ -505,110 +497,8 @@ export function ResidentialRequirementBuilder({
         </section>
       </div>
 
-      <section className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3 dark:border-amber-900/40 dark:bg-amber-950/20">
-        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 touch-manipulation">
-          <span className="text-sm font-bold text-amber-950 dark:text-amber-100">EMI on proposal</span>
-          <input
-            type="checkbox"
-            checked={fin.enabled}
-            onChange={(e) => patch({ financing: { ...fin, enabled: e.target.checked } })}
-            className="h-4 w-4 rounded accent-amber-600"
-          />
-        </label>
-        {fin.enabled ? (
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <div>
-              <p className="text-[10px] font-bold uppercase text-amber-800/80">Interest %</p>
-              <NumericTextInput
-                value={fin.interestRatePct ?? 10.5}
-                fallback={10.5}
-                onValueChange={(n) =>
-                  patch({ financing: { ...fin, interestRatePct: n ?? fin.interestRatePct ?? 10.5 } })
-                }
-                className="mt-1 w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5 text-sm font-semibold dark:border-white/15 dark:bg-white/5"
-                aria-label="Interest rate percent"
-              />
-            </div>
-            <div>
-              <p className="text-[10px] font-bold uppercase text-amber-800/80">Tenure (years)</p>
-              <select
-                value={fin.selectedTenureYears ?? 5}
-                onChange={(e) =>
-                  patch({ financing: { ...fin, selectedTenureYears: parseInt(e.target.value, 10) } })
-                }
-                className="mt-1 w-full rounded-lg border border-amber-200 bg-white px-2 py-1.5 text-sm font-semibold dark:border-white/15 dark:bg-white/5"
-              >
-                {[3, 5, 7, 10, 15].map((y) => (
-                  <option key={y} value={y}>
-                    {y} years
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col justify-end rounded-lg bg-white/80 px-3 py-2 dark:bg-white/5">
-              <p className="text-[10px] font-bold uppercase text-slate-500">Monthly EMI</p>
-              <p className="flex items-center gap-1 text-lg font-bold tabular-nums text-amber-950 dark:text-amber-100">
-                <IndianRupee className="h-4 w-4" />
-                {emi.toLocaleString("en-IN")}
-              </p>
-              <p className="text-[10px] text-slate-500">on net ₹{netCostInr.toLocaleString("en-IN")}</p>
-            </div>
-          </div>
-        ) : null}
-      </section>
       </WorkspaceOptionalFold>
-      ) : (
-      <section className="rounded-xl border border-indigo-200/80 bg-indigo-50/40 p-3 dark:border-indigo-500/25 dark:bg-indigo-950/15">
-        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-2 touch-manipulation">
-          <span className="text-sm font-bold text-indigo-950 dark:text-indigo-100">EMI on proposal</span>
-          <input
-            type="checkbox"
-            checked={fin.enabled}
-            onChange={(e) => patch({ financing: { ...fin, enabled: e.target.checked } })}
-            className="h-5 w-5 rounded accent-indigo-600"
-          />
-        </label>
-        {fin.enabled ? (
-          <div className="mt-3 grid gap-3 sm:grid-cols-3">
-            <div>
-              <p className="text-xs font-bold text-slate-500">Rate %</p>
-              <NumericTextInput
-                value={fin.interestRatePct ?? 10.5}
-                fallback={10.5}
-                onValueChange={(n) =>
-                  patch({ financing: { ...fin, interestRatePct: n ?? fin.interestRatePct ?? 10.5 } })
-                }
-                className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-2 text-sm font-semibold dark:border-white/15 dark:bg-white/5"
-                aria-label="Interest rate percent"
-              />
-            </div>
-            <div>
-              <p className="text-xs font-bold text-slate-500">Years</p>
-              <select
-                value={fin.selectedTenureYears ?? 5}
-                onChange={(e) =>
-                  patch({ financing: { ...fin, selectedTenureYears: parseInt(e.target.value, 10) } })
-                }
-                className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-2 text-sm font-semibold dark:border-white/15 dark:bg-white/5"
-              >
-                {[3, 5, 7, 10, 15].map((y) => (
-                  <option key={y} value={y}>
-                    {y}y
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="flex flex-col justify-center rounded-xl bg-white/80 px-3 py-2 dark:bg-white/5">
-              <p className="text-xs font-bold text-slate-500">EMI/mo</p>
-              <p className="flex items-center gap-1 text-lg font-bold tabular-nums">
-                <IndianRupee className="h-4 w-4" />
-                {emi.toLocaleString("en-IN")}
-              </p>
-            </div>
-          </div>
-        ) : null}
-      </section>
-      )}
+      ) : null}
     </div>
   );
 }

@@ -130,15 +130,12 @@ export function buildProposalData(
     technicalPoints: item.technicalPoints,
   }));
 
-  const emiRows = summary.emi.slice(0, 3).map((row) => ({
+  const emiRows = summary.emi.map((row) => ({
     tenureLabel: `${row.tenureYears}-Year Loan`,
     interestPaidInr: row.totalInterest,
     monthlyEmiInr: row.monthlyEmi,
   }));
-  const financeRateRaw = pptInput.financeOption?.interestRatePct;
-  const interestRatePct = Number.isFinite(financeRateRaw)
-    ? Number(financeRateRaw)
-    : 7;
+  const interestRatePct = summary.financing?.interestRatePct ?? pptInput.financeOption?.interestRatePct ?? 7;
 
   const bank = summary.bankDetails;
   const payments = summary.paymentMilestones.map((m, i) => ({
@@ -185,6 +182,7 @@ export function buildProposalData(
       paybackYears: Math.round(summary.paybackYears * 10) / 10,
       lifetimeProfitInr: summary.lifetime25Profit,
       interestRatePct,
+      financing: summary.financing,
       emiRows,
       wealthJourney: buildWealthJourney({
         annualSavingsInr: summary.annualSaving,

@@ -121,7 +121,7 @@ export function transformToEditorialModel(
   }));
 
   const financing = golden ? buildGoldenFinance(pptInput, summary.grossSystemCost, lang) : undefined;
-  const emi_rows = golden ? financing?.rows ?? [] : summary.emi.slice(0, 3).map((row) => ({
+  const emi_rows = golden ? financing?.rows ?? [] : summary.emi.map((row) => ({
     tenure_label: copy.economics.yearLoan(row.tenureYears),
     interest_paid_inr: row.totalInterest,
     monthly_emi_inr: row.monthlyEmi,

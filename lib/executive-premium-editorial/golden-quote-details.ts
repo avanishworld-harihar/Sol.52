@@ -1,4 +1,4 @@
-import { buildEmiTable } from "@/lib/proposal-deck-helpers";
+import { buildProposalFinancing } from "@/lib/proposal-financing";
 import { defaultCatalogCategoryForLineKind } from "@/lib/epc-component-catalog";
 import type { EquipmentEngineeringSnapshot } from "@/lib/equipment-engineering";
 import { isGoldenModelSelected } from "@/lib/executive-premium-editorial/build-engineering-model";
@@ -10,21 +10,13 @@ import { defaultLabelForKind } from "@/lib/proposal-pricing-lines";
 import { wireBrandsLabel } from "@/lib/residential-deck-helpers";
 
 export function buildGoldenFinance(input: PremiumProposalPptInput, gross: number, lang: ProposalLang) {
-  const settings = input.residentialConfig?.financing;
-  if (settings?.enabled === false || !(gross > 0)) return;
-  const rate = settings?.interestRatePct ?? input.financeOption?.interestRatePct;
-  if (rate == null || !Number.isFinite(rate) || rate < 0) return;
-  const terms = settings?.tenuresYears ?? input.financeOption?.tenuresYears ?? [3, 5, 7];
-  const selected = settings?.selectedTenureYears ?? input.financeOption?.selectedTenureYears;
-  const tenures = [...new Set(selected ? [...terms, selected] : terms)]
-    .filter((years) => Number.isInteger(years) && years >= 1 && years <= 20)
-    .sort((a, b) => a - b);
-  if (!tenures.length) return;
+  const financing = buildProposalFinancing(input, gross, 0, false);
+  if (!financing.rows.length) return;
   const copy = epGoldenCopy(lang);
   return {
-    rate,
-    principal: gross,
-    rows: buildEmiTable(gross, rate, tenures).map((loan) => ({
+    rate: financing.interestRatePct,
+    principal: financing.principal,
+    rows: financing.rows.map((loan) => ({
       tenure_label: copy.economics.yearLoan(loan.tenureYears),
       interest_paid_inr: loan.totalInterest,
       monthly_emi_inr: loan.monthlyEmi,

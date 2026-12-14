@@ -1,5 +1,6 @@
 "use client";
 
+import { FinanceComparison } from "@/components/proposals/_shared/finance-comparison";
 import type { ProposalData } from "@/lib/proposal-data";
 import {
   formatInr,
@@ -12,7 +13,7 @@ import { useJaaliLang } from "./jaali-lang-context";
 import { jaaliAnnualUnits } from "./jaali-live";
 
 export function JaaliLedgerPage({ data }: { data: ProposalData }) {
-  const { copy } = useJaaliLang();
+  const { copy, lang } = useJaaliLang();
   const gross = data.economics.grossInr;
   const subsidy = data.economics.subsidyInr;
   const net = data.economics.netInr;
@@ -61,6 +62,9 @@ export function JaaliLedgerPage({ data }: { data: ProposalData }) {
             <p>{showSubsidy ? copy.capital.netHint : copy.capital.netSameHint}</p>
           </div>
         </div>
+
+        <FinanceComparison finance={data.economics.financing} isHi={lang === "hi"} />
+
 
         {payments.length > 0 ? (
           <div className={styles.ghat}>

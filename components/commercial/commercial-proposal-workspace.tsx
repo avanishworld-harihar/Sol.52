@@ -85,7 +85,6 @@ export function CommercialProposalWorkspace({
         onChange={onPricingConfigChange}
         onCommitPlantKw={onCommitPlantKw}
         onPlantKwEditStart={onPlantKwEditStart}
-        netCostInr={netCostInr}
         annualSavingInr={annualSavingInr}
         maxPlantKw={10000}
       />

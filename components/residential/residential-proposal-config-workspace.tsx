@@ -76,7 +76,6 @@ export function ResidentialProposalConfigWorkspace({
         onChange={onChange}
         onCommitPlantKw={onCommitPlantKw}
         onPlantKwEditStart={onPlantKwEditStart}
-        netCostInr={netCostInr}
         annualSavingInr={annualSavingInr}
         maxPlantKw={maxPlantKw}
         segmentLabel={segmentLabel}

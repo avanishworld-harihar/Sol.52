@@ -47,6 +47,8 @@ import { saveCommercialRequirement } from "@/lib/save-commercial-requirement-cli
 import { saveInstallerResidentialCatalog } from "@/lib/installer-rate-card-client";
 import { markProposalSentIfDraft } from "@/lib/proposal-share-actions";
 import { syncEquipmentPresetsFromConfig } from "@/lib/residential-equipment-presets";
+import { BuilderFinanceOptions } from "@/components/proposals/os/builder-finance-options";
+import { resolveProposalFinance } from "@/lib/proposal-financing";
 import { ensureBrandCatalog } from "@/lib/residential-brand-catalog";
 import {
   clearProposalBuilderSession,
@@ -314,7 +316,7 @@ function ProposalPageContent() {
   const [draftProposalId, setDraftProposalId] = useState<string | null>(null);
   // Proposal Builder Settings — language + EMI only (logo, bank, AMC, site photos live in More > Company Profile).
   const [proposalLang, setProposalLang] = useState<"en" | "hi">("en");
-  const [financeRatePct, setFinanceRatePct] = useState(7);
+  const [legacyFinance, setLegacyFinance] = useState<PremiumProposalPptInput["financeOption"]>();
   /** Set when a walk-in lead was auto-created during the last generate (for CRM deep-link). */
   const [lastAutoLeadId, setLastAutoLeadId] = useState<string | null>(null);
   const [showProposalSettings, setShowProposalSettings] = useState(false);
@@ -1738,7 +1740,7 @@ function ProposalPageContent() {
     return {
       lang: proposalLang,
       amcSelectedYears: branding.amcSelectedYears,
-      financeOption: { interestRatePct: financeRatePct, tenuresYears: [3, 5, 7] as number[] },
+      financeOption: builderFinance,
       installerName: identity.installerName,
       installerContact: identity.installerContact || undefined,
       installerTagline: identity.installerTagline,
@@ -2142,7 +2144,6 @@ function ProposalPageContent() {
       setCommercialPricingConfig((prev) => {
         if (!prev) return prev;
         const enabled = next.financing?.enabled === true;
-        if (prev.financing?.enabled === enabled) return prev;
         return {
           ...prev,
           financing: {
@@ -2374,6 +2375,7 @@ function ProposalPageContent() {
           pptInput?: PremiumProposalPptInput;
         };
         if (!json.ok || cancelled) return;
+        setLegacyFinance(json.pptInput?.financeOption);
 
         const preset = json.presetId;
         const isCommercial = isCommercialPresetFamily(preset);
@@ -3095,6 +3097,13 @@ function ProposalPageContent() {
   const customerProfileHref = profileId ? "/customers/" + encodeURIComponent(profileId) + "?section=proposals" : null;
   const osCustomerName = manual.leadContactName || manual.officialBillName;
 
+  const isCommercialFinancing = isCommercialPresetFamily(osPresetId);
+  const builderFinance = resolveProposalFinance({
+    financeOption: legacyFinance,
+    residentialConfig: isCommercialFinancing ? commercialPricingConfig ?? undefined : residentialConfig ?? undefined,
+    commercialConfig: isCommercialFinancing ? commercialConfig ?? undefined : undefined,
+  });
+
   return (
     <>
       {/* Proposal OS — Preset Picker overlay */}
@@ -3290,6 +3299,20 @@ function ProposalPageContent() {
               stages={hideBillUploadSteps ? REQUIREMENT_STAGES : undefined}
               completedStages={hideBillUploadSteps ? osCompletedStages.filter(i => i !== 1).map(i => i === 2 ? 1 : i) : osCompletedStages}
             />
+            {osPresetId && (
+              <BuilderFinanceOptions settings={builderFinance} onChange={(next) => {
+                const financing = { ...builderFinance, ...next, selectedTenureYears: next.selectedTenureYears ?? 5 };
+                if (isCommercialFinancing && commercialConfig) {
+                  commitCommercialConfigChange({ ...commercialConfig, financing: { ...commercialConfig.financing, ...financing } });
+                } else if (residentialConfig) {
+                  const config = { ...residentialConfig, financing: { ...residentialConfig.financing, ...financing } };
+                  setResidentialConfig(config);
+                  setProposalLayout((layout) => layout ? applyResidentialFlagsToLayout(layout, config) : layout);
+                } else {
+                  setLegacyFinance(financing);
+                }
+              }} />
+            )}
 
             {/* Commercial Executive — Category selector (PHASE A) */}
             {isCommercialPresetFamily(osPresetId) && commercialConfig && (

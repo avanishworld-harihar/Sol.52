@@ -36,18 +36,10 @@ export function EmeraldEconomics({
   const payback = data.economics.paybackYears;
   const monthly = data.economics.monthlySavingsInr;
   const ratePct =
-    data.economics.interestRatePct && data.economics.interestRatePct > 0
-      ? data.economics.interestRatePct
-      : 0;
+    data.economics.interestRatePct ?? 7;
   const emiRows = (data.economics.emiRows ?? [])
-    .slice(0, 3)
     .filter((r) => r.monthlyEmiInr > 0);
-  const rateLabel =
-    ratePct > 0
-      ? Number.isInteger(ratePct)
-        ? String(ratePct)
-        : ratePct.toFixed(1)
-      : "";
+  const rateLabel = String(ratePct);
 
   return (
     <section className={styles.a4Page}>
@@ -177,13 +169,11 @@ export function EmeraldEconomics({
                       {formatInr(row.monthlyEmiInr)}
                     </strong>
                     <span className={styles.emiUnit}>{copy.econ.emiUnit}</span>
-                    {row.interestPaidInr > 0 ? (
-                      <span className={styles.emiNote}>
+                    <span className={styles.emiNote}>
                         {copy.econ.interestTotal(
-                          formatInrCompact(row.interestPaidInr)
+                          formatInr(row.interestPaidInr)
                         )}
                       </span>
-                    ) : null}
                     {selected ? (
                       <span className={styles.emiBadge}>
                         {copy.econ.emiSelected}

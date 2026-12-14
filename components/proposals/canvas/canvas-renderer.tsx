@@ -589,19 +589,12 @@ export function CanvasProposalRenderer({
               monthlyLabel={c.pages.monthlyProfit}
               monthlyValue={monthlySavings}
               financeSectionLabel={c.pages.financeSection}
-              financeSectionLead={c.pages.financeSectionLead}
+              financeSectionLead={`${eco.interestRatePct ?? 7}% ${isHi ? "वार्षिक" : "p.a."}`}
               emiUnitLabel={c.pages.emiUnit}
-              emiOptions={eco.emiRows.slice(0, 3).map((row) => ({
+              emiOptions={eco.emiRows.map((row) => ({
                 tenureLabel: row.tenureLabel,
                 monthlyEmi: formatInr(row.monthlyEmiInr),
-                interestNote:
-                  row.interestPaidInr > 0
-                    ? isHi
-                      ? `कुल ब्याज ~${formatInrCompact(row.interestPaidInr)} (~7% p.a.)`
-                      : `Total interest ~${formatInrCompact(row.interestPaidInr)} (~7% p.a.)`
-                    : isHi
-                      ? "मानक ~7% p.a."
-                      : "Assumed ~7% p.a.",
+                interestNote: `${isHi ? "कुल ब्याज" : "Total interest"} ${formatInr(row.interestPaidInr)}`,
               }))}
               assumptionsSectionLabel={c.pages.assumptionsSection}
               assumptions={[

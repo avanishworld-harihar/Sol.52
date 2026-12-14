@@ -130,13 +130,13 @@ export function QuantumEconomics({ data, pptInput }: QuantumEconomicsProps) {
   const billAfter = Math.max(0, billToday - annual);
 
   const ratePct =
-    eco.interestRatePct && eco.interestRatePct > 0 ? eco.interestRatePct : 7;
+    eco.interestRatePct ?? 7;
   const selectedTenure =
     pptInput?.financeOption?.selectedTenureYears &&
     pptInput.financeOption.selectedTenureYears > 0
       ? pptInput.financeOption.selectedTenureYears
       : null;
-  const emiRows = (eco.emiRows ?? []).slice(0, 3).filter((r) => r.monthlyEmiInr > 0);
+  const emiRows = (eco.emiRows ?? []).filter((r) => r.monthlyEmiInr > 0);
 
   const paybackLabel =
     payback > 0
@@ -316,11 +316,7 @@ export function QuantumEconomics({ data, pptInput }: QuantumEconomicsProps) {
                   {copy.econ.financeTitle}
                 </span>
                 <p className={styles.econFinanceLead}>
-                  {copy.econ.financeLead(
-                    Number.isInteger(ratePct)
-                      ? String(ratePct)
-                      : ratePct.toFixed(1)
-                  )}
+                  {copy.econ.financeLead(String(ratePct))}
                 </p>
               </div>
               <div className={styles.econEmiGrid}>
@@ -347,13 +343,11 @@ export function QuantumEconomics({ data, pptInput }: QuantumEconomicsProps) {
                       <span className={styles.econEmiUnit}>
                         {copy.econ.emiUnit}
                       </span>
-                      {row.interestPaidInr > 0 ? (
-                        <span className={styles.econEmiNote}>
+                      <span className={styles.econEmiNote}>
                           {copy.econ.interestTotal(
-                            formatInrCompact(row.interestPaidInr)
+                            formatInr(row.interestPaidInr)
                           )}
                         </span>
-                      ) : null}
                       {selected ? (
                         <span className={styles.econEmiBadge}>
                           {copy.econ.emiSelected}

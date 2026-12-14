@@ -718,7 +718,7 @@ export function VoltaicRenderer({
                     <tr key={row.tenureLabel}>
                       <td>{row.tenureLabel}</td>
                       <td className={styles.num}>
-                        {row.interestPaidInr > 0 ? formatInr(row.interestPaidInr) : "—"}
+                        {formatInr(row.interestPaidInr)}
                       </td>
                       <td className={`${styles.num} ${styles.strong}`}>
                         {row.monthlyEmiInr > 0 ? formatInr(row.monthlyEmiInr) : "—"}

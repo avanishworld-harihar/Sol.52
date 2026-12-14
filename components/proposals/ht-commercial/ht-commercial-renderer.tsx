@@ -19,6 +19,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProposalData } from "@/lib/proposal-data";
 import type { PremiumProposalPptInput } from "@/lib/proposal-ppt";
+import { FinanceComparison } from "@/components/proposals/_shared/finance-comparison";
 import { computeHtSolarSavings } from "@/lib/ht-solar-engine";
 import {
   buildAtelierProposalPdf,
@@ -593,6 +594,7 @@ export function HtCommercialProposalRenderer({
             {c.summary.paybackNote} {c.footer.disclaimer}
           </p>
         </aside>
+        <FinanceComparison finance={eco.financing} isHi={isHi} />
         {foot("06 / 08")}
       </section>
 

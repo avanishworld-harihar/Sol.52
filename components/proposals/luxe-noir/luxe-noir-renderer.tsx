@@ -187,9 +187,7 @@ function LuxeNoirDocument({
     typeof eco.interestRatePct === "number" && Number.isFinite(eco.interestRatePct)
       ? eco.interestRatePct
       : 7;
-  const ratePctLabel = Number.isInteger(interestRatePct)
-    ? String(interestRatePct)
-    : interestRatePct.toFixed(1).replace(/\.0$/, "");
+  const ratePctLabel = String(interestRatePct);
   const paymentTerms =
     terms.conditions.length > 0
       ? terms.conditions.slice(0, 4)
@@ -420,7 +418,7 @@ function LuxeNoirDocument({
                   <tr key={row.tenureLabel}>
                     <td>{row.tenureLabel}</td>
                     <td>
-                      {row.interestPaidInr > 0 ? formatInr(row.interestPaidInr) : "—"}
+                      {formatInr(row.interestPaidInr)}
                     </td>
                     <td>
                       <strong>

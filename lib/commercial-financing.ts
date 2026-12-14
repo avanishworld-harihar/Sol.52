@@ -3,6 +3,7 @@
  */
 
 import { buildEmiTable, computeEmi, type EmiRow } from "@/lib/proposal-deck-helpers";
+import { PROPOSAL_LOAN_TENURES } from "@/lib/proposal-financing";
 
 export type CommercialFinancingConfig = {
   enabled?: boolean;
@@ -13,7 +14,7 @@ export type CommercialFinancingConfig = {
   lenderLabel?: string;
 };
 
-export const DEFAULT_COMMERCIAL_TENURES = [5, 7, 10] as const;
+export const DEFAULT_COMMERCIAL_TENURES = PROPOSAL_LOAN_TENURES;
 export const DEFAULT_COMMERCIAL_RATE_PCT = 9.5;
 
 export function resolveFinancedPrincipal(netCostInr: number, downPaymentInr = 0): number {
@@ -26,10 +27,7 @@ export function buildCommercialEmiTable(
 ): EmiRow[] {
   const principal = resolveFinancedPrincipal(netCostInr, config?.downPaymentInr ?? 0);
   const rate = config?.interestRatePct ?? DEFAULT_COMMERCIAL_RATE_PCT;
-  const tenures = config?.tenuresYears?.length
-    ? config.tenuresYears
-    : [...DEFAULT_COMMERCIAL_TENURES];
-  return buildEmiTable(principal, rate, tenures);
+  return buildEmiTable(principal, rate, [...DEFAULT_COMMERCIAL_TENURES]);
 }
 
 export function selectedCommercialEmi(

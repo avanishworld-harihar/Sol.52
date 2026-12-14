@@ -20,6 +20,8 @@ import { validatePrintLayoutGuards } from "@/lib/proposal-stability/print-layout
 import { validatePresetLayoutGuards } from "@/lib/proposal-stability/preset-layout-guards";
 import { validateResidentialPresetGuards } from "@/lib/proposal-stability/residential-preset-guards";
 import { validateEquipmentEngineeringGuards } from "@/lib/proposal-stability/equipment-engineering-guards";
+import { buildProposalFinancing } from "@/lib/proposal-financing";
+import { defaultResidentialConfig } from "@/lib/residential-requirements-schema";
 
 export type GoldenFixture = {
   id: string;
@@ -148,6 +150,24 @@ export function runProposalStabilityChecks(rootDir: string): StabilityReport {
   const equipmentErrors = validateEquipmentEngineeringGuards();
   errors.push(...equipmentErrors);
   if (equipmentErrors.length === 0) passed.push("equipment-engineering-guards");
+
+  const loan = buildProposalFinancing({ financeOption: { interestRatePct: 8.35, tenuresYears: [5] } }, 322_000, 78_000);
+  const zeroRate = buildProposalFinancing({ financeOption: { interestRatePct: 0 } }, 400_000, 0);
+  const off = buildProposalFinancing({ financeOption: { enabled: false, interestRatePct: 8.35 } }, 400_000, 0);
+  const residential = defaultResidentialConfig(7);
+  const builderLoan = buildProposalFinancing({
+    financeOption: { interestRatePct: 10.5 },
+    residentialConfig: { ...residential, financing: { ...residential.financing!, interestRatePct: 8.35 } },
+  }, 400_000, 0);
+  if (loan.interestRatePct !== 8.35 || loan.principal !== 400_000 ||
+      loan.rows.map((row) => row.tenureYears).join(",") !== "3,5,7,10" ||
+      loan.rows[0]?.monthlyEmi !== 12599 || loan.rows[0]?.totalInterest !== 53572 ||
+      builderLoan.interestRatePct !== 8.35 || builderLoan.rows[0]?.monthlyEmi !== 12599 ||
+      !zeroRate.rows.every((row) => row.totalInterest === 0 && row.totalPayable === 400_000) || off.rows.length) {
+    errors.push("Finance comparison must keep the chosen rate, four tenures and the correct reducing-balance totals.");
+  } else {
+    passed.push("proposal-financing");
+  }
 
   // ── Golden fixtures ──────────────────────────────────────────────────────
   const fixtureNames = ["residential", "school", "factory"] as const;
