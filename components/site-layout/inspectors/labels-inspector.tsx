@@ -4,6 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Type } from "lucide-react";
 
 import { measureSiteFeature, siteFeatureLights, type SiteFeature } from "@/lib/design-studio-site-feature";
+import type { RectangleDimensions } from "../core/measured-rectangle";
+import { RectangleDimensionsFields } from "./rectangle-dimensions";
 
 export type DesignStudioMapLabel = SiteFeature;
 
@@ -16,6 +18,7 @@ export function DesignStudioLabelsInspector({
   onDraftTextChange,
   mobileViewOnly,
   shape, onShapeChange, vertexCount, onFinish, spacing, onSpacingChange, measurement, onMeasurementChange,
+  rectangle, onRectangleChange,
 }: {
   labels: DesignStudioMapLabel[];
   placing: boolean;
@@ -32,6 +35,8 @@ export function DesignStudioLabelsInspector({
   measurement: string;
   onMeasurementChange: (value: string) => void;
   onSpacingChange: (value: string) => void;
+  rectangle: RectangleDimensions;
+  onRectangleChange: (value: RectangleDimensions) => void;
 }) {
   if (mobileViewOnly) {
     return (
@@ -66,7 +71,8 @@ export function DesignStudioLabelsInspector({
           disabled={placing} variant={shape === kind ? "default" : "outline"} onClick={() => onShapeChange(kind)}
           className="capitalize">{kind}</Button>)}
       </div>
-      {shape !== "point" && <label className="block text-xs">
+      {shape === "area" && <RectangleDimensionsFields value={rectangle} onChange={onRectangleChange} />}
+      {(shape === "line" || (shape === "area" && !rectangle.length && !rectangle.width)) && <label className="block text-xs">
         Site measurement ({shape === "line" ? "metres" : "sq ft"})
         <input className="mt-1 w-full rounded border bg-background p-2" type="number" step="any" min="0"
           placeholder="Optional" value={measurement} onChange={(event) => onMeasurementChange(event.target.value)} />

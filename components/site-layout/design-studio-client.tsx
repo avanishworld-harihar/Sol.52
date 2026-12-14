@@ -102,6 +102,8 @@ import {
   type DesignStudioInspectorMode,
 } from "./design-studio-inspector-mode";
 import { DesignStudioLayersInspector } from "./inspectors/layers-inspector";
+import { RectangleDimensionsFields } from "./inspectors/rectangle-dimensions";
+import { buildMeasuredRectangle, EMPTY_RECTANGLE_DIMENSIONS } from "./core/measured-rectangle";
 import {
   DesignStudioLabelsInspector,
   type DesignStudioMapLabel,
@@ -467,6 +469,8 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   const [gpsPaste, setGpsPaste] = useState("");
   const [gpsBusy, setGpsBusy] = useState(false);
   const [drawingRoof, setDrawingRoof] = useState(false);
+  const [roofRectangle, setRoofRectangle] = useState(EMPTY_RECTANGLE_DIMENSIONS);
+  const [featureRectangle, setFeatureRectangle] = useState(EMPTY_RECTANGLE_DIMENSIONS);
   const [drawingPointCount, setDrawingPointCount] = useState(0);
   const [drawingMetrics, setDrawingMetrics] = useState<ReturnType<typeof calculateRoofMetrics> | null>(null);
   const [roofLocked, setRoofLocked] = useState(true);
@@ -2379,11 +2383,18 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       return;
     }
 
-    clearDraftOverlay();
-    const coordinates = points.map((point) => [point.lng, point.lat]);
+    const vertices: SiteCoordinate[] = points.map((point) => [point.lng, point.lat]);
+    const coordinates = roofRectangle.length || roofRectangle.width
+      ? buildMeasuredRectangle(vertices, roofRectangle)
+      : vertices;
+    if (!coordinates) {
+      toast.error("Check rectangle", "Enter a positive length and width, and click a point on the width side.");
+      return;
+    }
     coordinates.push([...coordinates[0]]);
     const section = normalizeRoofPolygon({ type: "Polygon", coordinates: [coordinates] });
     if (!section) return;
+    clearDraftOverlay();
 
     const sections = currentRoofRef.current
       ? roofGeometryToPolygons(currentRoofRef.current)
@@ -2409,8 +2420,9 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     setDrawingRoof(false);
     map.set("sol52DrawingRoof", false);
     map.setOptions({ draggableCursor: null, disableDoubleClickZoom: false });
+    setRoofRectangle({ ...EMPTY_RECTANGLE_DIMENSIONS, unit: roofRectangle.unit });
     toast.success("Roof completed", "Roof stays under panels — Select / Group move ready.");
-  }, [clearDraftOverlay, commitRoof, renderRoofGeometry, toast]);
+  }, [clearDraftOverlay, commitRoof, renderRoofGeometry, roofRectangle, toast]);
 
   const clearRoof = useCallback(() => {
     clearDraftOverlay();
@@ -4898,17 +4910,25 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               onShapeChange={(shape) => { featureShapeRef.current = shape; setFeatureShape(shape); setFeatureMeasurement(""); }}
               measurement={featureMeasurement}
               onMeasurementChange={setFeatureMeasurement}
+              rectangle={featureRectangle}
+              onRectangleChange={setFeatureRectangle}
               spacing={featureSpacing}
               onSpacingChange={setFeatureSpacing}
               vertexCount={featureVertices.length}
               onFinish={() => {
-                const [lng, lat] = featureVertices[0] ?? [];
+                const sized = featureShape === "area" && (featureRectangle.length !== "" || featureRectangle.width !== "");
+                const vertices = sized ? buildMeasuredRectangle(featureVertices, featureRectangle) : featureVertices;
+                if (!vertices) {
+                  toast.error("Check rectangle", "Enter a positive length and width, and click a point on the width side.");
+                  return;
+                }
+                const [lng, lat] = vertices[0] ?? [];
                 const feature = siteFeatureSchema.safeParse({
-                  id: crypto.randomUUID(), kind: featureShape, vertices: featureVertices,
+                  id: crypto.randomUUID(), kind: featureShape, vertices,
                   lng, lat, text: labelDraftText.trim() || (featureShape === "area" ? "Site area" : "Site line"),
                   lightSpacingM: featureSpacing.trim() ? Number(featureSpacing) : undefined,
                   measuredMetres: featureShape === "line" && featureMeasurement.trim() ? Number(featureMeasurement) : undefined,
-                  measuredSquareFeet: featureShape === "area" && featureMeasurement.trim() ? Number(featureMeasurement) : undefined,
+                  measuredSquareFeet: featureShape === "area" && !sized && featureMeasurement.trim() ? Number(featureMeasurement) : undefined,
                 });
                 if (!feature.success || mapLabels.length >= 500) {
                   toast.error("Feature could not be added", "Check points, storage limit and light spacing of 0.5 to 100 m.");
@@ -4920,6 +4940,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
                 placingLabelRef.current = false;
                 setFeatureVertices([]);
                 setFeatureMeasurement("");
+                setFeatureRectangle({ ...EMPTY_RECTANGLE_DIMENSIONS, unit: featureRectangle.unit });
                 mapRef.current?.setOptions({ draggableCursor: null });
               }}
               draftText={labelDraftText}
@@ -5240,6 +5261,9 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               <Button variant="outline" size="sm" disabled={!canRedo} onClick={redoStudio}>
                 <Redo2 className="mr-1 h-4 w-4" /> Redo
               </Button>
+            </div>
+            <div className="mt-2">
+              <RectangleDimensionsFields value={roofRectangle} onChange={setRoofRectangle} />
             </div>
             {drawingRoof ? (
               <p className="mt-2 rounded-lg bg-rose-50 px-2 py-1.5 text-[10px] font-semibold text-rose-800">

@@ -48,7 +48,8 @@ const {
   obstructionShadowPolygon,
   effectiveShadowHeightAboveRoofFt,
 } = require("../lib/design-studio-shadow.ts");
-const { polygon } = require("@turf/helpers");
+const { lineString, polygon } = require("@turf/helpers");
+const distance = require("@turf/length").default;
 const SunCalc = require("suncalc");
 const { parseLatLngText, parseSeparateLatLng } = require("../lib/site-layout-gps.ts");
 
@@ -59,6 +60,26 @@ assert.deepEqual(parseLatLngText("Lat 24.70018\u00b0 Long 80.74133\u00b0"), { ..
 assert.equal(parseSeparateLatLng("", ""), null);
 assert.equal(parseSeparateLatLng("24.70018", ""), null);
 assert.deepEqual(parseSeparateLatLng("0", "0"), { lat: 0, lng: 0, source: "paste" });
+
+const { buildMeasuredRectangle, convertRectangleUnits } = require("../components/site-layout/core/measured-rectangle.ts");
+const rectangleDimensions = { unit: "m", length: "30", width: "5" };
+const anchor = [80.74, 24.7];
+const direction = [80.741, 24.7];
+const rectangle = buildMeasuredRectangle([anchor, direction, [80.741, 24.701]], rectangleDimensions);
+assert.equal(rectangle.length, 4);
+assert.deepEqual(rectangle[0], anchor);
+assert.ok(rectangle[2][1] > rectangle[1][1], "third click picks the width side");
+assert.ok(Math.abs(distance(lineString(rectangle.slice(0, 2)), { units: "meters" }) - 30) < 0.001);
+assert.ok(Math.abs(distance(lineString(rectangle.slice(1, 3)), { units: "meters" }) - 5) < 0.001);
+const metricRoof = normalizeRoofPolygon({ type: "Polygon", coordinates: [rectangle] });
+assert.ok(Math.abs(calculateRoofMetrics(metricRoof).areaSqm - 150) < 0.001);
+const feet = convertRectangleUnits(rectangleDimensions, "ft");
+assert.deepEqual(convertRectangleUnits(feet, "m"), rectangleDimensions);
+const otherSide = buildMeasuredRectangle([anchor, direction, [80.741, 24.699]], feet);
+assert.ok(otherSide[2][1] < otherSide[1][1]);
+assert.ok(Math.abs(distance(lineString(otherSide.slice(0, 2)), { units: "meters" }) - 30) < 0.001);
+assert.equal(buildMeasuredRectangle([anchor, direction, direction], rectangleDimensions), null);
+assert.equal(buildMeasuredRectangle([anchor, direction, [80.741, 24.701]], { ...rectangleDimensions, width: "" }), null);
 
 const openRing = {
   type: "Polygon",
@@ -230,9 +251,7 @@ const spa = sunPoseAt(new Date("2003-10-17T19:30:30Z"), 39.742476, -105.1786);
 assert.ok(Math.abs(spa.altitudeDeg - 39.88838) < 0.1, "altitude agrees with SPA within 0.1°");
 assert.ok(Math.abs(spa.sunBearingDeg - 194.34024) < 0.1, "azimuth agrees with SPA within 0.1°");
 assert.ok(Math.abs(shadowLengthM(10 / 0.3048, 45) - 10) < 1e-9, "10 m object at 45° casts 10 m");
-const distance = require("@turf/length").default;
 const destination = require("@turf/destination").default;
-const { lineString } = require("@turf/helpers");
 const tree = { id: "tree", type: "tree", lng: 80.88, lat: 24.6, height_ft: 25, radius_ft: 1, height_datum: "agl" };
 assert.equal(effectiveShadowHeightAboveRoofFt(tree, 12), 13, "farm canopy uses height difference");
 assert.equal(obstructionShadowPolygon(tree, 30, 0, 35), null, "tree below tall roof clears the panels");
