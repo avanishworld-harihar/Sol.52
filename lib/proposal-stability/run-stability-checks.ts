@@ -22,6 +22,7 @@ import { validateResidentialPresetGuards } from "@/lib/proposal-stability/reside
 import { validateEquipmentEngineeringGuards } from "@/lib/proposal-stability/equipment-engineering-guards";
 import { buildProposalFinancing } from "@/lib/proposal-financing";
 import { defaultResidentialConfig } from "@/lib/residential-requirements-schema";
+import { parsePrefillFromSearchParams } from "@/lib/quick-actions";
 
 export type GoldenFixture = {
   id: string;
@@ -167,6 +168,16 @@ export function runProposalStabilityChecks(rootDir: string): StabilityReport {
     errors.push("Finance comparison must keep the chosen rate, four tenures and the correct reducing-balance totals.");
   } else {
     passed.push("proposal-financing");
+  }
+
+  const linkedPrefill = parsePrefillFromSearchParams(new URLSearchParams("leadId=qa&designProjectId=site"));
+  const chosenPrefill = parsePrefillFromSearchParams(new URLSearchParams("designProjectId=site&preset=voltaic&inputMode=bill"));
+  const emptyPrefill = parsePrefillFromSearchParams(new URLSearchParams("leadId=qa"));
+  if (!linkedPrefill.preset || linkedPrefill.inputMode !== "requirement" ||
+      chosenPrefill.preset !== "residential_voltaic" || chosenPrefill.inputMode !== "bill" || emptyPrefill.preset) {
+    errors.push("A linked site must open the Builder directly and preserve any explicit preset or input mode.");
+  } else {
+    passed.push("linked-proposal-prefill");
   }
 
   // ── Golden fixtures ──────────────────────────────────────────────────────

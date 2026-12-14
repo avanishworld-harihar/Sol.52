@@ -22,7 +22,7 @@ import { summarizeProposalDeck } from "@/lib/proposal-ppt";
 import { PROPOSAL_PRESET_IDS } from "@/lib/proposal-preset-engine";
 import { SALES_PREMIUM_STYLE_IDS } from "@/lib/sales-premium-styles";
 import { appendActivityEvent } from "@/lib/followup-store";
-import { residentialConnectionPhaseSchema } from "@/lib/residential-requirements-schema";
+import { residentialConnectionPhaseSchema, residentialFinancingSchema } from "@/lib/residential-requirements-schema";
 import { bumpLeadStatus, upsertPipelineProject } from "@/lib/supabase";
 import { buildQuickRequirementProposal } from "@/lib/quick-requirement-proposal";
 import { resolveDefaultOrgId } from "@/lib/project-store";
@@ -41,6 +41,7 @@ const bodySchema = z.object({
   galleryThemeKey: z.string().max(64).optional(),
   leadId: z.string().max(120).nullish(),
   connectionPhase: residentialConnectionPhaseSchema.optional(),
+  financing: residentialFinancingSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
       galleryThemeKey: payload.galleryThemeKey,
       leadId: payload.leadId ?? null,
       connectionPhase: payload.connectionPhase,
+      financing: payload.financing,
     });
 
     const orgId = await resolveDefaultOrgId();

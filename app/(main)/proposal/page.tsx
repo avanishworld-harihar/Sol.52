@@ -423,6 +423,9 @@ function ProposalPageContent() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
+      if (params.get("designProjectId")?.trim() && !params.get("preset")) {
+        setOsPresetId(readDefaultResidentialPreset());
+      }
       const forceNew =
         isProposalForceNewFromUrl(params) || takeProposalForceNewIntent();
       if (forceNew) {
@@ -465,9 +468,8 @@ function ProposalPageContent() {
       skipServerRestoreRef.current = true;
       setHydratedFromServer(true);
     } else {
-      const hasProposalDeepLink = Boolean(
-        new URLSearchParams(window.location.search).get("proposalId")?.trim()
-      );
+      const params = new URLSearchParams(window.location.search);
+      const hasProposalDeepLink = Boolean(params.get("proposalId")?.trim() || params.get("designProjectId")?.trim());
       const snap = loadProposalBuilderSession();
       // Never paint a previous customer over an Edit-proposal deep link.
       if (snap && !hasProposalDeepLink) {
@@ -2343,6 +2345,7 @@ function ProposalPageContent() {
   /** Restore saved proposal (deep-link or family-scoped session draft) into the builder. */
   useEffect(() => {
     if (skipProposalRestoreRef.current) return;
+    if (designProjectId && !urlProposalId) return;
     const deepLink = urlProposalId || deepLinkProposalIdRef.current?.trim() || null;
     // Prefer deep-link; otherwise restore only the draft matching URL/preset prefill family.
     const preferCommercial =
@@ -2564,7 +2567,7 @@ function ProposalPageContent() {
     };
     // Re-run when Edit proposal opens a different deal (same /proposal route, new query).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [urlProposalId]);
+  }, [urlProposalId, designProjectId]);
 
   /** Bill path: seed kW once per bill upload — never fight manual kW (same as commercial bill). */
   useEffect(() => {
@@ -2718,7 +2721,7 @@ function ProposalPageContent() {
     const snapshot = linkedDesign?.engineering_snapshot;
     if (!snapshot || snapshot.status === "invalid") return;
     const applyDesign = (current: ResidentialProposalConfig | null) => {
-      const base = current ?? defaultResidentialConfigForBuilder(snapshot.actualDcKw, "bill");
+      const base = current ?? defaultResidentialConfigForBuilder(snapshot.actualDcKw, residentialInputMode);
       return {
         ...base,
         solar: {
@@ -2746,7 +2749,7 @@ function ProposalPageContent() {
     setOverridePanels(String(snapshot.moduleCount));
     setResidentialConfig(applyDesign);
     setCommercialPricingConfig(applyDesign);
-  }, [linkedDesign?.engineering_snapshot]);
+  }, [linkedDesign?.engineering_snapshot, residentialInputMode]);
 
   async function persistProposalToServer(): Promise<{
     id: string;
@@ -3304,8 +3307,9 @@ function ProposalPageContent() {
                 const financing = { ...builderFinance, ...next, selectedTenureYears: next.selectedTenureYears ?? 5 };
                 if (isCommercialFinancing && commercialConfig) {
                   commitCommercialConfigChange({ ...commercialConfig, financing: { ...commercialConfig.financing, ...financing } });
-                } else if (residentialConfig) {
-                  const config = { ...residentialConfig, financing: { ...residentialConfig.financing, ...financing } };
+                } else if (isAnyResidential) {
+                  const base = residentialConfig ?? defaultResidentialConfigForBuilder(effectiveResult.solarKw || 5, residentialInputMode);
+                  const config = { ...base, financing: { ...base.financing, ...financing } };
                   setResidentialConfig(config);
                   setProposalLayout((layout) => layout ? applyResidentialFlagsToLayout(layout, config) : layout);
                 } else {

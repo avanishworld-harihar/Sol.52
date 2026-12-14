@@ -30,6 +30,7 @@ export type QuickRequirementProposalPayload = {
   galleryThemeKey?: string;
   leadId?: string | null;
   connectionPhase?: ConnectionPhase;
+  financing?: ResidentialProposalConfig["financing"];
 };
 
 export type QuickRequirementProposalBuild = {
@@ -49,6 +50,9 @@ export async function buildQuickRequirementProposal(
   const catalog = rateCard?.residentialCatalog ?? null;
 
   let residentialConfig = buildResidentialConfigForQuickQuote(kw, catalog);
+  if (input.financing) {
+    residentialConfig = { ...residentialConfig, financing: input.financing };
+  }
   if (input.connectionPhase === "three_phase" || input.connectionPhase === "single_phase") {
     residentialConfig = applyConnectionPhaseSelection(residentialConfig, input.connectionPhase);
   }

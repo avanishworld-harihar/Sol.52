@@ -4,6 +4,8 @@ import { useToast } from "@/components/ui/toast-center";
 import { Button } from "@/components/ui/button";
 import { buildProposalEditHref } from "@/lib/proposal-edit-url";
 import { buildProposalUrl } from "@/lib/quick-actions";
+import { BuilderFinanceOptions } from "@/components/proposals/os/builder-finance-options";
+import { resolveProposalFinance } from "@/lib/proposal-financing";
 import {
   getCachedResidentialBrandCatalog,
   INSTALLER_RATE_CARD_UPDATED_EVENT,
@@ -98,6 +100,9 @@ export function QuickQuoteLauncher({
   const [catalogTick, setCatalogTick] = useState(0);
   const [busyKw, setBusyKw] = useState<number | null>(null);
   const [success, setSuccess] = useState<SuccessState | null>(null);
+  const [finance, setFinance] = useState(() =>
+    resolveProposalFinance({ financeOption: { interestRatePct: 10.5, selectedTenureYears: 5 } })
+  );
 
   const refreshCatalog = useCallback(() => setCatalogTick((n) => n + 1), []);
 
@@ -147,6 +152,7 @@ export function QuickQuoteLauncher({
       const preview = previewQuickRequirementQuote(kw, catalog);
       const result = await createQuickRequirementProposal({
         kw,
+        financing: { ...finance, selectedTenureYears: finance.selectedTenureYears ?? 5 },
         ...(resolvedCustomerName ? { customerName: resolvedCustomerName } : {}),
         ...(leadId?.trim() ? { leadId: leadId.trim() } : {}),
         ...(resolvedConnectionPhase ? { connectionPhase: resolvedConnectionPhase } : {}),
@@ -227,9 +233,16 @@ export function QuickQuoteLauncher({
         ) : null}
       </div>
 
+      <div className="mt-3">
+        <BuilderFinanceOptions settings={finance} disabled={busyKw != null} onChange={(next) => {
+          setFinance((current) => ({ ...current, ...next }));
+          setSuccess(null);
+        }} />
+      </div>
+
       <div
         className={cn(
-          "mt-4 grid gap-2",
+          "mt-2 grid gap-2",
           compact ? "grid-cols-3 sm:grid-cols-5" : "grid-cols-2 min-[420px]:grid-cols-3 sm:grid-cols-5"
         )}
       >

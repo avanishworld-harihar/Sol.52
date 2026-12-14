@@ -22,6 +22,7 @@ import type { ProposalPresetId } from "@/lib/proposal-preset-engine";
 import type { OrgType } from "@/lib/org-type-defaults";
 import type { StoryMode } from "@/lib/proposal-story-copy";
 import { FEATURED_REQUIREMENT_KW } from "@/lib/requirement-size-presets";
+import { DEFAULT_RESIDENTIAL_TEMPLATE_PRESET } from "@/lib/proposal-default-preset-storage";
 
 // ─── Builder URL param types ───────────────────────────────────────────────
 
@@ -132,6 +133,10 @@ export function parsePrefillFromSearchParams(params: URLSearchParams): BuilderPr
   const inputMode = params.get("inputMode");
   if (inputMode === "bill" || inputMode === "requirement") {
     prefill.inputMode = inputMode;
+  }
+  if (params.get("designProjectId")?.trim()) {
+    prefill.preset ??= DEFAULT_RESIDENTIAL_TEMPLATE_PRESET;
+    prefill.inputMode ??= "requirement";
   }
 
   const orgType = params.get("orgType");

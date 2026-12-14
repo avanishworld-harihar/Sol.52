@@ -4,6 +4,7 @@ import type { ProposalPresetId } from "@/lib/proposal-preset-engine";
 import { readDefaultResidentialPreset } from "@/lib/proposal-default-preset-storage";
 import { readDefaultGalleryKey } from "@/lib/proposal-template-gallery-storage";
 import type { SalesPremiumStyleId } from "@/lib/sales-premium-styles";
+import type { ResidentialProposalConfig } from "@/lib/residential-requirements-schema";
 
 export type QuickRequirementCreateResult = {
   ok: boolean;
@@ -74,6 +75,7 @@ export async function createQuickRequirementProposal(input: {
   galleryThemeKey?: string;
   leadId?: string | null;
   connectionPhase?: "single_phase" | "three_phase";
+  financing?: ResidentialProposalConfig["financing"];
 }): Promise<QuickRequirementCreateResult> {
   const resolved = resolveQuickQuotePresetOptions();
   const res = await fetch("/api/proposals/quick-requirement", {
@@ -84,6 +86,7 @@ export async function createQuickRequirementProposal(input: {
       customerName: input.customerName,
       leadId: input.leadId ?? null,
       connectionPhase: input.connectionPhase,
+      financing: input.financing,
       presetId: input.presetId ?? resolved.presetId,
       salesPremiumStyle: input.salesPremiumStyle ?? resolved.salesPremiumStyle,
       galleryThemeKey: input.galleryThemeKey ?? resolved.galleryThemeKey,
