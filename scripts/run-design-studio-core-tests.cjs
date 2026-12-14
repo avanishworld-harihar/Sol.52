@@ -50,6 +50,15 @@ const {
 } = require("../lib/design-studio-shadow.ts");
 const { polygon } = require("@turf/helpers");
 const SunCalc = require("suncalc");
+const { parseLatLngText, parseSeparateLatLng } = require("../lib/site-layout-gps.ts");
+
+const farmhouseGps = { lat: 24.70018, lng: 80.74133 };
+assert.deepEqual(parseLatLngText("24.70018, 80.74133"), { ...farmhouseGps, source: "paste" });
+assert.deepEqual(parseLatLngText("Lat 24.70018, Long 80.74133"), { ...farmhouseGps, source: "stamp" });
+assert.deepEqual(parseLatLngText("Lat 24.70018\u00b0 Long 80.74133\u00b0"), { ...farmhouseGps, source: "stamp" });
+assert.equal(parseSeparateLatLng("", ""), null);
+assert.equal(parseSeparateLatLng("24.70018", ""), null);
+assert.deepEqual(parseSeparateLatLng("0", "0"), { lat: 0, lng: 0, source: "paste" });
 
 const openRing = {
   type: "Polygon",

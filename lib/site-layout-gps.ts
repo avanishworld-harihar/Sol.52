@@ -20,12 +20,12 @@ export function parseLatLngText(raw: string): SiteGpsPoint | null {
   if (!text) return null;
 
   const stamp = text.match(
-    /lat(?:itude)?\s*[:=]?\s*(-?\d+(?:\.\d+)?)\s*[,;\s]+(?:long(?:itude)?|lng)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i
+    /\blat(?:itude)?\s*[:=]?\s*(-?\d+(?:\.\d+)?)(?:\s*\u00b0)?\s*[,;\s]+(?:long(?:itude)?|lng)\s*[:=]?\s*(-?\d+(?:\.\d+)?)/i
   );
   if (stamp) {
     const lat = Number(stamp[1]);
     const lng = Number(stamp[2]);
-    if (isValidLatLng(lat, lng)) return { lat, lng, source: "stamp" };
+    return isValidLatLng(lat, lng) ? { lat, lng, source: "stamp" } : null;
   }
 
   const pair = text.match(/(-?\d+(?:\.\d+)?)\s*[,;\s]+\s*(-?\d+(?:\.\d+)?)/);
@@ -41,8 +41,11 @@ export function parseLatLngText(raw: string): SiteGpsPoint | null {
 }
 
 export function parseSeparateLatLng(latRaw: string, lngRaw: string): SiteGpsPoint | null {
-  const lat = Number(String(latRaw).trim().replace(/,/g, ""));
-  const lng = Number(String(lngRaw).trim().replace(/,/g, ""));
+  const latText = latRaw.trim();
+  const lngText = lngRaw.trim();
+  if (!latText || !lngText) return null;
+  const lat = Number(latText);
+  const lng = Number(lngText);
   if (!isValidLatLng(lat, lng)) return null;
   return { lat, lng, source: "paste" };
 }

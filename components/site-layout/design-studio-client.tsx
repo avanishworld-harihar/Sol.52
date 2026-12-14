@@ -2703,6 +2703,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       setCenter(next);
       setLatInput(String(lat));
       setLngInput(String(lng));
+      setGpsPaste("");
       mapRef.current?.panTo({ lat, lng });
       mapRef.current?.setZoom(20);
       toast.success("Location set", label);
@@ -2711,13 +2712,11 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
   );
 
   const goToLatLng = useCallback(() => {
-    const fromFields = parseSeparateLatLng(latInput, lngInput);
-    const fromPaste = parseLatLngText(gpsPaste);
-    const point = fromFields ?? fromPaste;
+    const point = gpsPaste.trim() ? parseLatLngText(gpsPaste) : parseSeparateLatLng(latInput, lngInput);
     if (!point) {
       toast.error(
         "Invalid coordinates",
-        "Enter Lat + Long, or paste e.g. Lat 24.576354, Long 80.836641"
+        "Enter both coordinates, or paste 24.576354, 80.836641 or Lat 24.576354, Long 80.836641."
       );
       return;
     }
@@ -5066,12 +5065,12 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               Client GPS (office)
             </p>
             <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
-              Paste Lat/Long from GPS Map Camera, or upload the original photo (WhatsApp may strip GPS).
+              Enter both coordinates, paste a pair, or upload the original GPS photo.
             </p>
             <div className="mt-2 grid grid-cols-2 gap-1.5">
               <input
                 value={latInput}
-                onChange={(e) => setLatInput(e.target.value)}
+                onChange={(e) => { setLatInput(e.target.value); setGpsPaste(""); }}
                 placeholder="Lat 24.576"
                 inputMode="decimal"
                 className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950"
@@ -5079,20 +5078,24 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               />
               <input
                 value={lngInput}
-                onChange={(e) => setLngInput(e.target.value)}
+                onChange={(e) => { setLngInput(e.target.value); setGpsPaste(""); }}
                 placeholder="Long 80.836"
                 inputMode="decimal"
                 className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs dark:border-white/10 dark:bg-slate-950"
                 aria-label="Longitude"
               />
             </div>
-            <textarea
-              value={gpsPaste}
-              onChange={(e) => setGpsPaste(e.target.value)}
-              placeholder="Or paste: Lat 24.576354, Long 80.836641"
-              rows={2}
-              className="mt-1.5 w-full resize-none rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] dark:border-white/10 dark:bg-slate-950"
-            />
+            <label className="mt-2 block text-xs font-semibold">
+              Paste coordinates
+              <textarea
+                value={gpsPaste}
+                onChange={(e) => setGpsPaste(e.target.value)}
+                placeholder="24.576354, 80.836641"
+                rows={2}
+                className="mt-1 w-full resize-none rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-normal dark:border-white/10 dark:bg-slate-950"
+              />
+            </label>
+            <p className="text-[10px] text-slate-500">Also accepts Lat 24.576354, Long 80.836641.</p>
             <div className="mt-1.5 flex gap-1.5">
               <Button type="button" size="sm" className="flex-1" onClick={goToLatLng}>
                 <MapPin className="mr-1 h-3.5 w-3.5" /> Go to location
