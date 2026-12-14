@@ -46,6 +46,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast-center";
 import { useDesignStudioMobileViewOnly } from "@/hooks/use-design-studio-mobile-view-only";
 import {
+  centerSatelliteMapOnGps,
   extractGpsFromImageFile,
   parseLatLngText,
   parseSeparateLatLng,
@@ -210,6 +211,7 @@ const PANEL_Z_INDEX_SELECTED = 8;
 /** Optical magnify past useful satellite zoom — dense MP / India rooftops. */
 const MAP_EXTRA_SCALE_MAX = 8;
 const MAP_EXTRA_SCALE_STEP = 0.5;
+const GPS_FOCUS_SCALE = 1.5;
 const PANEL_HISTORY_LIMIT = 40;
 
 const OBSTRUCTION_LABELS: Record<ObstructionType, string> = {
@@ -360,6 +362,7 @@ function newObstruction(
 export function DesignStudioClient({ projectId }: { projectId: string }) {
   const toast = useToast();
   const mapRef = useRef<google.maps.Map | null>(null);
+  const gpsMarkerRef = useRef<google.maps.Marker | null>(null);
   const roofPolygonRef = useRef<google.maps.Polygon | null>(null);
   const roofPolygonsRef = useRef<google.maps.Polygon[]>([]);
   const draftPolygonRef = useRef<google.maps.Polygon | null>(null);
@@ -1350,6 +1353,8 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
       removeRoofListeners();
       markersRef.current.forEach((marker) => marker.setMap(null));
       markersRef.current = [];
+      gpsMarkerRef.current?.setMap(null);
+      gpsMarkerRef.current = null;
       circlesRef.current.forEach((circle) => circle.setMap(null));
       circlesRef.current = [];
       panelListenersRef.current.forEach((listener) => listener.remove());
@@ -2642,23 +2647,57 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
     );
   }, [clearRoofEditMarkers, selectRoofSection, toast]);
 
+  const flyToGps = useCallback(
+    (lat: number, lng: number, label: string) => {
+      const map = mapRef.current;
+      if (!map || !window.google?.maps) {
+        toast.error("Map not ready", "Wait for the map to load, then try again.");
+        return;
+      }
+
+      const position = { lat, lng };
+      setCenter([lng, lat]);
+      setLatInput(String(lat));
+      setLngInput(String(lng));
+      setGpsPaste("");
+      setMapExtraScale(GPS_FOCUS_SCALE);
+      gpsMarkerRef.current?.setMap(null);
+      const marker = new google.maps.Marker({
+        map,
+        position,
+        title: `GPS point ${lat}, ${lng}`,
+        clickable: false,
+        zIndex: 1_000,
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          scale: 8,
+          fillColor: "#dc2626",
+          fillOpacity: 1,
+          strokeColor: "#ffffff",
+          strokeOpacity: 1,
+          strokeWeight: 3,
+        },
+      });
+      gpsMarkerRef.current = marker;
+      void centerSatelliteMapOnGps(map, position, MAP_MAX_ZOOM, () =>
+        mapRef.current === map && gpsMarkerRef.current === marker
+      );
+      toast.success("Location set", label);
+    },
+    [toast]
+  );
+
   const locateMe = useCallback(() => {
     if (!navigator.geolocation) {
       toast.error("Location unavailable", "This browser does not provide GPS.");
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        const next: [number, number] = [coords.longitude, coords.latitude];
-        setCenter(next);
-        setMapExtraScale(1);
-        mapRef.current?.panTo({ lat: coords.latitude, lng: coords.longitude });
-        mapRef.current?.setZoom(20);
-      },
+      ({ coords }) => flyToGps(coords.latitude, coords.longitude, "Current GPS applied."),
       (error) => toast.error("GPS failed", error.message),
       { enableHighAccuracy: true, timeout: 15_000 }
     );
-  }, [toast]);
+  }, [flyToGps, toast]);
 
   /** Zoom out ke baad roof / panels pe wapas — toolbar “Find design”. */
   const focusOnDesign = useCallback(() => {
@@ -2708,20 +2747,6 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
 
     toast.info("No design yet", "Draw a roof first, or use GPS / Go to location.");
   }, [center, toast]);
-
-  const flyToGps = useCallback(
-    (lat: number, lng: number, label: string) => {
-      const next: [number, number] = [lng, lat];
-      setCenter(next);
-      setLatInput(String(lat));
-      setLngInput(String(lng));
-      setGpsPaste("");
-      mapRef.current?.panTo({ lat, lng });
-      mapRef.current?.setZoom(20);
-      toast.success("Location set", label);
-    },
-    [toast]
-  );
 
   const goToLatLng = useCallback(() => {
     const point = gpsPaste.trim() ? parseLatLngText(gpsPaste) : parseSeparateLatLng(latInput, lngInput);
@@ -5086,7 +5111,7 @@ export function DesignStudioClient({ projectId }: { projectId: string }) {
               Client GPS (office)
             </p>
             <p className="mt-1 text-[10px] leading-relaxed text-slate-500">
-              Enter both coordinates, paste a pair, or upload the original GPS photo.
+              Enter or paste coordinates to centre the red GPS marker in a close satellite view.
             </p>
             <div className="mt-2 grid grid-cols-2 gap-1.5">
               <input

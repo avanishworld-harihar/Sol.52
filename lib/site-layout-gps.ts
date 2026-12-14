@@ -50,6 +50,34 @@ export function parseSeparateLatLng(latRaw: string, lngRaw: string): SiteGpsPoin
   return { lat, lng, source: "paste" };
 }
 
+export async function centerSatelliteMapOnGps(
+  map: google.maps.Map,
+  point: google.maps.LatLngLiteral,
+  maxStudioZoom: number,
+  isCurrent: () => boolean,
+): Promise<void> {
+  map.setMapTypeId("satellite");
+  map.setZoom(Math.min(20, maxStudioZoom));
+  map.setCenter(point);
+  const initialZoom = map.getZoom();
+
+  try {
+    const result = await new google.maps.MaxZoomService().getMaxZoomAtLatLng(point);
+    const center = map.getCenter();
+    // A late response must not override a newer GPS point or a user's camera adjustment.
+    if (!center) return;
+    const longitudeDelta = Math.abs(center.lng() - point.lng);
+    if (!isCurrent() || map.getMapTypeId() !== "satellite" ||
+      Math.abs(center.lat() - point.lat) > 1e-7 || Math.min(longitudeDelta, 360 - longitudeDelta) > 1e-7 ||
+      map.getZoom() !== initialZoom || !Number.isFinite(result.zoom)) return;
+
+    map.setZoom(Math.min(result.zoom, maxStudioZoom));
+    map.setCenter(point);
+  } catch {
+    // Google can fail to report satellite coverage. The initial view and GPS pin remain usable.
+  }
+}
+
 /** Read GPS from image EXIF (original GPS Map Camera files). WhatsApp often strips EXIF. */
 export async function extractGpsFromImageFile(file: File): Promise<SiteGpsPoint | null> {
   try {

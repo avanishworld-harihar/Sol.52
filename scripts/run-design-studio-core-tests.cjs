@@ -51,7 +51,7 @@ const {
 const { lineString, polygon } = require("@turf/helpers");
 const distance = require("@turf/length").default;
 const SunCalc = require("suncalc");
-const { parseLatLngText, parseSeparateLatLng } = require("../lib/site-layout-gps.ts");
+const { centerSatelliteMapOnGps, parseLatLngText, parseSeparateLatLng } = require("../lib/site-layout-gps.ts");
 
 const farmhouseGps = { lat: 24.70018, lng: 80.74133 };
 assert.deepEqual(parseLatLngText("24.70018, 80.74133"), { ...farmhouseGps, source: "paste" });
@@ -295,4 +295,56 @@ assert.equal(opticalReleaseAction({ ...restingPointer, moved: true }), "none", "
 assert.equal(opticalReleaseAction({ ...restingPointer, placingPoint: true, cancelled: true }), "none");
 assert.equal(opticalReleaseAction(restingPointer), "map_click");
 
-console.log("design-studio-core-tests: ok");
+async function verifyGpsCamera() {
+  let point;
+  let zoom;
+  let mapType;
+  let resolveZoom;
+  let rejectZoom;
+  global.google = { maps: { MaxZoomService: class {
+    getMaxZoomAtLatLng(location) {
+      assert.deepEqual(location, farmhouseGps);
+      return new Promise((resolve, reject) => {
+        resolveZoom = resolve;
+        rejectZoom = reject;
+      });
+    }
+  } } };
+  const map = {
+    setMapTypeId: (value) => { mapType = value; },
+    getMapTypeId: () => mapType,
+    setCenter: (value) => { point = value; },
+    getCenter: () => ({ lat: () => point.lat, lng: () => point.lng }),
+    setZoom: (value) => { zoom = value; },
+    getZoom: () => zoom,
+  };
+  try {
+    let pending = centerSatelliteMapOnGps(map, farmhouseGps, 22, () => true);
+    assert.equal(mapType, "satellite");
+    assert.deepEqual(point, farmhouseGps);
+    resolveZoom({ zoom: 21 });
+    await pending;
+    assert.equal(zoom, 21);
+
+    pending = centerSatelliteMapOnGps(map, farmhouseGps, 22, () => true);
+    rejectZoom(new Error("Coverage unavailable"));
+    await pending;
+    assert.equal(zoom, 20);
+    assert.deepEqual(point, farmhouseGps);
+
+    pending = centerSatelliteMapOnGps(map, farmhouseGps, 22, () => false);
+    const newerLocation = { lat: 24.6, lng: 80.8 };
+    map.setCenter(newerLocation);
+    resolveZoom({ zoom: 22 });
+    await pending;
+    assert.deepEqual(point, newerLocation);
+    assert.equal(zoom, 20);
+  } finally {
+    delete global.google;
+  }
+}
+
+verifyGpsCamera().then(() => console.log("design-studio-core-tests: ok")).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
