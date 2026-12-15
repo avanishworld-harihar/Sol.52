@@ -62,12 +62,11 @@ export function ProposalHubHeader({
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {analytics && isWorkspace ? <div className="hidden lg:block">{analytics}</div> : null}
             {action ? action : null}
           </div>
         </div>
         {analytics ? (
-          <div className={cn("relative", isWorkspace && "lg:hidden")}>{analytics}</div>
+          <div className="relative min-w-0">{analytics}</div>
         ) : null}
       </div>
     </header>
