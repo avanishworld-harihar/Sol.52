@@ -10,7 +10,7 @@ import { resolveProposalHubPrimaryCta } from "@/lib/proposal-hub-primary-cta";
 import { Button } from "@/components/ui/button";
 import { dealHealthScore, healthScoreTone, hubNextActionHintForRow, statusVisual } from "@/lib/proposal-hub-insights";
 import { shareMetricsFromHubRow } from "@/lib/proposal-hub-share";
-import { markProposalSent, markProposalSentIfDraft, openWhatsAppWithProposal } from "@/lib/proposal-share-actions";
+import { markProposalSentIfDraft, openWhatsAppWithProposal } from "@/lib/proposal-share-actions";
 import { normalizeProposalStatus } from "@/lib/proposal-status";
 import { cn } from "@/lib/utils";
 import { motion, useReducedMotion } from "framer-motion";
@@ -266,9 +266,6 @@ export function ProposalWorkspacePreview({
               className="proposal-hub-cta-send min-h-12 flex-1 gap-2 border-2 px-4 text-sm font-bold sm:min-w-[9rem]"
               onClick={() => {
                 openWhatsAppWithProposal(shareMetricsFromHubRow(row), row.id);
-                void markProposalSent(row.id).then((ok) => {
-                  if (ok) onSent?.(row.id, "sent");
-                });
               }}
             >
               <Send className="h-4 w-4 shrink-0" aria-hidden />

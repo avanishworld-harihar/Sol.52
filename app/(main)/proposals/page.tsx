@@ -30,7 +30,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { buildNewProposalHref, prepareNewProposalNavigation } from "@/lib/proposal-builder-session";
 import { useSearchParams } from "next/navigation";
-import { motion } from "framer-motion";
 import { Plus } from "lucide-react";
 import useSWR from "swr";
 
@@ -51,7 +50,6 @@ import { HubPipelineBoard } from "@/components/proposals/hub-pipeline-board";
 import { HubViewToggle, readViewMode, writeViewMode, type HubViewMode } from "@/components/proposals/hub-view-toggle";
 import { HubSearchFilter } from "@/components/proposals/hub-search-filter";
 import { HubEmptyState } from "@/components/proposals/hub-empty-state";
-import { DealCard } from "@/components/proposals/deal-card";
 import { QuickQuoteLauncher } from "@/components/proposals/quick-quote-launcher";
 
 // Lib
@@ -180,13 +178,14 @@ export default function ProposalsHubPage() {
   const pipelineRef = useRef<HTMLElement>(null);
   const workspaceRef = useRef<HTMLElement>(null);
   const openedDealRef = useRef<string | null>(null);
-  const [pipelineVisible, setPipelineVisible] = useState(true);
+  const [mobileDealOpen, setMobileDealOpen] = useState(false);
 
   useEffect(() => {
     if (!dealFromUrl) openedDealRef.current = null;
     if (dealFromUrl && openedDealRef.current !== dealFromUrl && filteredRows.some(row => row.id === dealFromUrl)) {
       openedDealRef.current = dealFromUrl;
       setFocusId(dealFromUrl);
+      setMobileDealOpen(true);
       requestAnimationFrame(() => workspaceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     }
   }, [dealFromUrl, filteredRows]);
@@ -317,7 +316,8 @@ export default function ProposalsHubPage() {
   }, [focused, data, mutateRecent, mutateHistory]);
 
   const scrollToPipeline = useCallback(() => {
-    pipelineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    setMobileDealOpen(false);
+    requestAnimationFrame(() => pipelineRef.current?.scrollIntoView({ block: "nearest" }));
   }, []);
 
   const scrollToWorkspace = useCallback(() => {
@@ -326,19 +326,9 @@ export default function ProposalsHubPage() {
 
   const selectDeal = (id: string) => {
     setFocusId(id);
+    setMobileDealOpen(true);
     requestAnimationFrame(() => { scrollToWorkspace(); });
   };
-
-  useEffect(() => {
-    const el = pipelineRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const obs = new IntersectionObserver(
-      ([entry]) => setPipelineVisible(entry?.isIntersecting ?? true),
-      { root: null, rootMargin: "-56px 0px 0px 0px", threshold: 0.08 }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [isLoading, rows.length]);
 
   const hasData = allRows.length > 0;
   const hasFiltered = filteredRows.length > 0;
@@ -350,11 +340,6 @@ export default function ProposalsHubPage() {
         variant="workspace"
         title={t("proposals_title")}
         subtitle={t("proposals_hubSubtitle")}
-        analytics={
-          !isLoading && rows.length > 0 ? (
-            <ProposalHubAnalyticsStrip stats={stats} labels={analyticsLabels} />
-          ) : null
-        }
         action={
           <>
           <Button variant="outline" aria-controls="quick-quote-panel" aria-expanded={quickOpen} onClick={() => setQuickOpen(open => !open)}>{quickQuoteLabels.title}</Button>
@@ -391,9 +376,9 @@ export default function ProposalsHubPage() {
               </div>
               <HubSearchFilter
                 query={searchQuery}
-                onQueryChange={setSearchQuery}
+                onQueryChange={(query) => { setSearchQuery(query); setMobileDealOpen(false); }}
                 activeStatus={activeStatus}
-                onStatusChange={setActiveStatus}
+                onStatusChange={(status) => { setActiveStatus(status); setMobileDealOpen(false); }}
                 totalCount={searchMatchedRows.length}
                 statusCounts={statusCounts}
               />
@@ -401,6 +386,13 @@ export default function ProposalsHubPage() {
           ) : null}
         </div>
       ) : null}
+
+      {!isLoading && rows.length > 0 && (
+        <details className="mt-3 rounded-xl border bg-card px-4 py-2">
+          <summary className="cursor-pointer py-1 text-sm font-semibold">{uiLang === "hi" ? "सारांश" : "Overview"}</summary>
+          <div className="mt-2"><ProposalHubAnalyticsStrip stats={stats} labels={analyticsLabels} /></div>
+        </details>
+      )}
 
       {/* ── Error ────────────────────────────────────────────────────────── */}
       {error ? (
@@ -468,37 +460,6 @@ export default function ProposalsHubPage() {
             </div>
           )}
 
-          {/* ── Grid view ────────────────────────────────────────────────── */}
-          {viewMode === "grid" && (
-            <div className="mt-3">
-              {hasFiltered ? (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-                >
-                  {filteredRows.map((row, i) => (
-                    <DealCard
-                      key={row.id}
-                      row={row}
-                      density="grid"
-                      active={row.id === focusId}
-                      lang={uiLang}
-                      onClick={setFocusId}
-                      delay={i}
-                    />
-                  ))}
-                </motion.div>
-              ) : (
-                <HubEmptyState
-                  variant="no-results"
-                  activeStatus={activeStatus}
-                  onClearFilter={() => { setSearchQuery(""); setActiveStatus(null); }}
-                />
-              )}
-            </div>
-          )}
-
           {/* ── List view (existing split-pane — fully preserved) ────────── */}
           {viewMode === "list" && (
             <>
@@ -508,21 +469,22 @@ export default function ProposalsHubPage() {
 
               {/* Mobile sticky nav */}
               <ProposalHubMobileNav
-                visible={!pipelineVisible && !!focused}
+                visible={mobileDealOpen && !!focused}
                 customerName={focused?.customer_name ?? ""}
                 onShowPipeline={scrollToPipeline}
                 lang={uiLang}
               />
-              <p className="proposal-hub-mobile-hint mt-4 text-center text-xs md:hidden">
+              <p hidden={mobileDealOpen && !!focused} className="proposal-hub-mobile-hint mt-4 text-center text-xs md:hidden">
                 {uiLang === "hi"
                   ? "ग्राहक चुनें — नीचे वर्कस्पेस खुलेगा।"
-                  : "Tap a customer — workspace opens below."}
+                  : "Select a proposal to see its details."}
               </p>
 
               {/* Phone: stacked list + workspace */}
               {hasFiltered ? (
                 <div className="proposal-hub-mobile-stack mt-3 flex flex-col gap-4 md:hidden">
                   <section
+                    hidden={mobileDealOpen && !!focused}
                     ref={pipelineRef}
                     id="proposal-hub-pipeline"
                     aria-label={pipelineLabels.pipeline}
@@ -540,6 +502,7 @@ export default function ProposalsHubPage() {
                     />
                   </section>
                   <section
+                    hidden={!mobileDealOpen || !focused}
                     ref={workspaceRef}
                     id="proposal-hub-active-workspace"
                     aria-label={pipelineLabels.paneEyebrow}

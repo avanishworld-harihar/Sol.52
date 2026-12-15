@@ -13,6 +13,7 @@ import type { ResidentialProposalConfig } from "@/lib/residential-requirements-s
 import { Sun } from "lucide-react";
 
 type Props = {
+  section?: "system" | "pricing";
   pricingConfig: ResidentialProposalConfig;
   commercialConfig: CommercialProposalConfig;
   onPricingConfigChange: (next: ResidentialProposalConfig) => void;
@@ -42,6 +43,7 @@ type Props = {
 
 /** Commercial deal workspace — ordered steps, executive theme, rate card in More. */
 export function CommercialProposalWorkspace({
+  section,
   pricingConfig,
   commercialConfig,
   onPricingConfigChange,
@@ -79,6 +81,7 @@ export function CommercialProposalWorkspace({
     <div className="space-y-5">
       <CommercialWorkspaceHeader summary={summary} netCostInr={netCostInr} />
 
+      <div hidden={section === "pricing"}>
       <ResidentialRequirementBuilder
         variant="commercial"
         config={pricingConfig}
@@ -88,7 +91,9 @@ export function CommercialProposalWorkspace({
         annualSavingInr={annualSavingInr}
         maxPlantKw={10000}
       />
+      </div>
 
+      <div hidden={section === "system"}>
       <ResidentialPricingStudio
         variant="commercial"
         config={pricingConfig}
@@ -115,8 +120,9 @@ export function CommercialProposalWorkspace({
         copySummaryBusy={copySummaryBusy}
         generateBusy={generateBusy}
       />
+      </div>
 
-      {showDiagram ? (
+      {section !== "pricing" && showDiagram ? (
         <section className="overflow-hidden rounded-2xl border border-indigo-200/60 bg-white shadow-sm dark:border-indigo-500/20 dark:bg-[#0c1017]">
           <div className="border-b border-indigo-100 px-4 py-3 dark:border-indigo-500/15 sm:px-5">
             <div className="flex items-center gap-2">

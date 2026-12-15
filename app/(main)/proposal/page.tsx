@@ -3,7 +3,6 @@
 import Link from "next/link";
 import type { ProjectPanelLayout } from "@/lib/panel-layout";
 import dynamic from "next/dynamic";
-import { REQUIREMENT_STAGES } from "@/components/proposals/os/builder-stage-bar";
 import { BuilderTools } from "@/components/proposals/os/builder-tools";
 import { useLanguage } from "@/lib/language-context";
 import {
@@ -45,10 +44,9 @@ import { buildLeadPatchFromProposal, patchLeadFromProposal } from "@/lib/sync-pr
 import { saveResidentialRequirement } from "@/lib/save-residential-requirement-client";
 import { saveCommercialRequirement } from "@/lib/save-commercial-requirement-client";
 import { saveInstallerResidentialCatalog } from "@/lib/installer-rate-card-client";
-import { markProposalSentIfDraft } from "@/lib/proposal-share-actions";
 import { syncEquipmentPresetsFromConfig } from "@/lib/residential-equipment-presets";
 import { BuilderFinanceOptions } from "@/components/proposals/os/builder-finance-options";
-import { resolveProposalFinance } from "@/lib/proposal-financing";
+import { buildProposalFinancing, resolveProposalFinance } from "@/lib/proposal-financing";
 import { ensureBrandCatalog } from "@/lib/residential-brand-catalog";
 import {
   clearProposalBuilderSession,
@@ -64,7 +62,6 @@ import { swrDiscomsWithOfflineCache, swrTariffWithOfflineCache } from "@/lib/pro
 import { phonesMatch } from "@/lib/crm-household";
 import { CUSTOMERS_SWR_KEY, fetchCustomersLoose } from "@/lib/customers-client";
 import { DASHBOARD_STATS_SWR_KEY } from "@/lib/dashboard-stats-client";
-import { ProposalQuickPreview } from "@/components/proposal/proposal-quick-preview";
 import { WorkspacePage, WorkspacePageHero } from "@/components/workspace";
 import { cn } from "@/lib/utils";
 import { Building2, Check, ChevronDown, Download, ExternalLink, FileUp, Globe, MessageCircle, Send, Sparkles, Zap } from "lucide-react";
@@ -77,7 +74,7 @@ import { readActiveSalesPremiumStyle, getSalesPremiumLayoutForStyle, usesInstitu
 import { readDefaultGalleryKey } from "@/lib/proposal-template-gallery-storage";
 import type { ProposalPresetId } from "@/lib/proposal-preset-engine";
 import { ProposalOSHeader } from "@/components/proposals/os/proposal-os-header";
-import { BuilderStageBar } from "@/components/proposals/os/builder-stage-bar";
+import { BuilderStageBar, PROPOSAL_BUILDER_STEPS } from "@/components/proposals/os/builder-stage-bar";
 import {
   monthlyUnitsFromRequirementInput,
   requirementHasConsumptionInput,
@@ -283,6 +280,19 @@ type UploadTask = {
 };
 
 function ProposalPageContent() {
+  const [builderStep, setBuilderStep] = useState(0);
+
+  function openBuilderStep(step: number) {
+    setBuilderStep(step);
+    if (urlProposalId) {
+      try { sessionStorage.setItem("ss_proposal_step:" + urlProposalId, String(step)); } catch { /* optional browser storage */ }
+    }
+    requestAnimationFrame(() => {
+      const heading = document.getElementById("proposal-builder-step");
+      heading?.focus({ preventScroll: true });
+      heading?.scrollIntoView({ block: "start" });
+    });
+  }
   const { t } = useLanguage();
   const toast = useToast();
   const { mutate: mutateGlobal } = useSWRConfig();
@@ -336,6 +346,13 @@ function ProposalPageContent() {
   const searchParams = useSearchParams();
   /** Live query — must stay reactive so Edit proposal for another customer replaces the builder. */
   const urlProposalId = (searchParams.get("proposalId") ?? "").trim();
+  useEffect(() => {
+    let step = 0;
+    try {
+      if (urlProposalId) step = Number(sessionStorage.getItem("ss_proposal_step:" + urlProposalId));
+    } catch { /* optional browser storage */ }
+    setBuilderStep(Number.isInteger(step) && step >= 0 && step < PROPOSAL_BUILDER_STEPS.length ? step : 0);
+  }, [urlProposalId]);
   const designProjectId = searchParams.get("designProjectId")?.trim() ?? "";
   const { data: linkedDesign } = useSWR<ProjectPanelLayout | null>(
     designProjectId ? "/api/projects/" + encodeURIComponent(designProjectId) + "/panel-layout" : null,
@@ -1059,52 +1076,6 @@ function ProposalPageContent() {
         isCommercialPresetFamily(osPresetId) &&
         (isCommercialRequirement || (isCommercialBillMode && commercialBillsReady))
     );
-
-  // Drives BuilderStageBar active/completed state in real-time.
-  const osActiveStageIndex = useMemo(() => {
-    const hasClient = Boolean(manual.leadContactName || manual.officialBillName || selectedLeadId);
-    const hasEnergy =
-      isBillBackedLive ||
-      requirementHasConsumptionInput(requirementMonthlyKwh, requirementMonthlyBill) ||
-      Object.values(monthlyUnits).some((v) => v > 0);
-    const hasSystem = effectiveResult.solarKw > 0;
-    if (!hasClient) return 0;
-    if (!hasEnergy) return 1;
-    if (!hasSystem) return 2;
-    return 3;
-  }, [
-    manual.leadContactName,
-    manual.officialBillName,
-    selectedLeadId,
-    isBillBackedLive,
-    monthlyUnits,
-    requirementMonthlyKwh,
-    requirementMonthlyBill,
-    effectiveResult.solarKw,
-  ]);
-
-  const osCompletedStages = useMemo(() => {
-    const stages: number[] = [];
-    const hasClient = Boolean(manual.leadContactName || manual.officialBillName || selectedLeadId);
-    const hasEnergy =
-      isBillBackedLive ||
-      requirementHasConsumptionInput(requirementMonthlyKwh, requirementMonthlyBill) ||
-      Object.values(monthlyUnits).some((v) => v > 0);
-    const hasSystem = effectiveResult.solarKw > 0;
-    if (hasClient) stages.push(0);
-    if (hasEnergy) stages.push(1);
-    if (hasSystem) stages.push(2);
-    return stages;
-  }, [
-    manual.leadContactName,
-    manual.officialBillName,
-    selectedLeadId,
-    isBillBackedLive,
-    monthlyUnits,
-    requirementMonthlyKwh,
-    requirementMonthlyBill,
-    effectiveResult.solarKw,
-  ]);
 
   useEffect(() => {
     setAdditionalBills((prev) => {
@@ -2936,8 +2907,6 @@ function ProposalPageContent() {
       const saved = await persistProposalToServer();
       if (!saved?.id) return;
 
-      await markProposalSentIfDraft(saved.id);
-
       if (useResidentialCatalog && residentialConfig) {
         const cfg = ensureBrandCatalog(residentialConfig);
         const savedCfg = await saveResidentialRequirement({
@@ -3107,6 +3076,14 @@ function ProposalPageContent() {
     commercialConfig: isCommercialFinancing ? commercialConfig ?? undefined : undefined,
   });
 
+  const isGolden = osPresetId === "residential_executive";
+  const loan = buildProposalFinancing(
+    { financeOption: builderFinance, residentialConfig: isGolden ? undefined : residentialConfig ?? commercialPricingConfig ?? undefined, commercialConfig: isCommercialFinancing ? commercialConfig ?? undefined : undefined },
+    isGolden ? effectiveResult.grossCost : effectiveResult.netCost,
+    isGolden ? 0 : effectiveResult.centralSubsidy,
+    !isGolden,
+  );
+
   return (
     <>
       {/* Proposal OS — Preset Picker overlay */}
@@ -3224,54 +3201,7 @@ function ProposalPageContent() {
         />
       ) : null}
 
-      {/*
-       * Mobile floating generate FAB — visible below lg when customer name is filled.
-       * Sits above the bottom nav (bottom-[5.5rem] matches the nav height + safe area).
-       * Hidden on lg+ since the LivePreviewPanel already has a visible generate button.
-       * z-[90] — below shell topbar (z-100) and modals (z-10050+) but above page content.
-       */}
-      {osCustomerName && !showPresetPicker && !showBlockPlaylist && (
-        <div className="fixed bottom-[5.5rem] right-4 z-[90] flex flex-col items-end gap-2 lg:hidden">
-          <button
-            type="button"
-            disabled={isWebProposalBusy}
-            onClick={() => void saveProposalEdits()}
-            aria-label="Save proposal"
-            className={cn(
-              "flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 shadow-[0_8px_24px_rgba(0,0,0,0.14)] transition-all active:scale-95 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100",
-              isWebProposalBusy && "opacity-70 cursor-not-allowed"
-            )}
-          >
-            <span>{isWebProposalBusy ? "Saving…" : "Save"}</span>
-          </button>
-          <button
-            type="button"
-            disabled={isWebProposalBusy}
-            onClick={() =>
-              void (catalogBuilderActive ? saveAndGenerateWebProposal() : generateWebProposal())
-            }
-            aria-label={isCommercialPresetFamily(osPresetId) ? "Generate Commercial Proposal" : "Generate Web Proposal"}
-            className={cn(
-              "flex items-center gap-2 rounded-2xl px-4 py-3 text-sm font-bold text-white shadow-[0_8px_24px_rgba(0,0,0,0.22)] transition-all active:scale-95",
-              isCommercialPresetFamily(osPresetId)
-                ? "bg-gradient-to-r from-sky-600 to-indigo-600 hover:from-sky-700 hover:to-indigo-700 shadow-sky-900/20"
-                : "bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 shadow-teal-900/20",
-              isWebProposalBusy && "opacity-70 cursor-not-allowed"
-            )}
-          >
-            {isWebProposalBusy ? (
-              <Skeleton className="h-4 w-4 rounded-full bg-white/30" />
-            ) : isCommercialPresetFamily(osPresetId) ? (
-              <Building2 className="h-4 w-4 shrink-0" aria-hidden />
-            ) : (
-              <Globe className="h-4 w-4 shrink-0" aria-hidden />
-            )}
-            <span>{isWebProposalBusy ? "Generating…" : "Generate"}</span>
-          </button>
-        </div>
-      )}
-
-      <WorkspacePage tone="workflow" stagger={false}>
+      <WorkspacePage tone="workflow" stagger={false} className="proposal-builder-workspace">
         {customerProfileHref && (
           <Link href={customerProfileHref} className="inline-flex min-h-11 items-center text-sm font-semibold text-teal-700 hover:underline dark:text-teal-300">
             ← Back to customer profile
@@ -3286,37 +3216,25 @@ function ProposalPageContent() {
           }}
           customerName={osCustomerName || undefined}
         >
-          <BuilderTools presetId={osPresetId} onSelectPreset={(id) => {
-            setOsPresetId(id);
-            setProposalLayout(getPresetDefaultLayout(id));
-          }} />
+          <details className="relative">
+            <summary className="cursor-pointer rounded-lg border px-3 py-2 text-sm font-semibold">Draft actions</summary>
+            <div className="absolute right-0 z-30 mt-2 w-44 rounded-lg border bg-card p-2 shadow-lg">
+              <button type="button" className="w-full rounded-md px-2 py-2 text-left text-sm text-red-700" onClick={() => {
+                if (!window.confirm("Clear the current builder form?")) return;
+                resetProposalForm();
+                openBuilderStep(0);
+              }}>Clear form</button>
+            </div>
+          </details>
         </ProposalOSHeader>
 
         {/* OS layout: form (flex-1) + live preview panel (fixed width, desktop) */}
         <div className="flex items-start gap-4 lg:gap-6">
           {/* Main builder column */}
           <div className="min-w-0 flex-1 pb-6 sm:pb-8">
-            <BuilderStageBar
-              activeStageIndex={osActiveStageIndex}
-              stages={hideBillUploadSteps ? REQUIREMENT_STAGES : undefined}
-              completedStages={hideBillUploadSteps ? osCompletedStages.filter(i => i !== 1).map(i => i === 2 ? 1 : i) : osCompletedStages}
-            />
-            {osPresetId && (
-              <BuilderFinanceOptions settings={builderFinance} onChange={(next) => {
-                const financing = { ...builderFinance, ...next, selectedTenureYears: next.selectedTenureYears ?? 5 };
-                if (isCommercialFinancing && commercialConfig) {
-                  commitCommercialConfigChange({ ...commercialConfig, financing: { ...commercialConfig.financing, ...financing } });
-                } else if (isAnyResidential) {
-                  const base = residentialConfig ?? defaultResidentialConfigForBuilder(effectiveResult.solarKw || 5, residentialInputMode);
-                  const config = { ...base, financing: { ...base.financing, ...financing } };
-                  setResidentialConfig(config);
-                  setProposalLayout((layout) => layout ? applyResidentialFlagsToLayout(layout, config) : layout);
-                } else {
-                  setLegacyFinance(financing);
-                }
-              }} />
-            )}
-
+            <BuilderStageBar step={builderStep} onChange={openBuilderStep} />
+            <h2 id="proposal-builder-step" tabIndex={-1} className="mb-3 scroll-mt-24 text-lg font-bold">{PROPOSAL_BUILDER_STEPS[builderStep]}</h2>
+            <div hidden={builderStep !== 0}>
             {/* Commercial Executive — Category selector (PHASE A) */}
             {isCommercialPresetFamily(osPresetId) && commercialConfig && (
               <CommercialCategorySelector
@@ -3335,26 +3253,7 @@ function ProposalPageContent() {
               />
             )}
 
-            {/* ─── EXISTING FORM CONTENT (unchanged) ─── */}
             <div id="step-1-anchor" className={`scroll-mt-24 ss-step-card space-y-2 overflow-visible ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="ss-step-chip">Step 1</span>
-            {isCommercialPresetFamily(osPresetId) && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                <Building2 className="h-2.5 w-2.5" />
-                Commercial
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={resetProposalForm}
-            className="rounded-full border border-slate-300 px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-600 transition-colors hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700"
-          >
-            Clear Form
-          </button>
-        </div>
         <FloatingLabelSelect
           label={step1Label}
           suppressHydrationWarning
@@ -3447,52 +3346,6 @@ function ProposalPageContent() {
           />
         ) : null}
 
-        {isResidentialRequirement && residentialConfig ? (
-          <ResidentialProposalConfigWorkspace
-            config={residentialConfig}
-            subsidyEligible={residentialSubsidyEligible}
-            netCostInr={effectiveResult.netCost}
-            annualSavingInr={effectiveResult.annualSavings}
-            onCommitPlantKw={commitResidentialPlantKw}
-            onPlantKwEditStart={markResidentialPlantKwTouched}
-            onChange={(next) => {
-              setResidentialConfig((prev) => {
-                const synced =
-                  prev && Math.abs(prev.solar.plantCapacityKw - next.solar.plantCapacityKw) > 0.001
-                    ? applyPlantCapacitySubsidySync(next, prev.solar.plantCapacityKw)
-                    : next;
-                if (
-                  prev &&
-                  Math.abs(prev.solar.plantCapacityKw - synced.solar.plantCapacityKw) > 0.001
-                ) {
-                  residentialPlantKwTouchedRef.current = true;
-                  proposalPlantLockedRef.current = true;
-                }
-                return synced;
-              });
-              if (proposalLayout) {
-                setProposalLayout(applyResidentialFlagsToLayout(proposalLayout, next));
-              }
-            }}
-            proposalId={draftProposalId}
-            proposalLayout={proposalLayout}
-            onLayoutChange={setProposalLayout}
-            onCreateProposal={async () => {
-              const saved = await persistProposalToServer();
-              if (saved?.id) setDraftProposalId(saved.id);
-              return saved?.id ?? null;
-            }}
-            onSaveAndGenerate={() => saveAndGenerateWebProposal()}
-            onOpenReview={() => setShowReviewSheet(true)}
-            paybackDisplay={effectiveResult.paybackDisplay}
-            onDownloadPpt={() => void downloadPremiumPpt()}
-            onCopySummary={() => void copyWhatsAppSummary()}
-            pptDownloading={isPptDownloading}
-            copySummaryBusy={isCopyingSummary}
-            generateBusy={isWebProposalBusy}
-          />
-        ) : null}
-
         {isCommercialPresetFamily(osPresetId) ? (
           <div className="ss-step-card">
             <span className="ss-step-chip">Connection</span>
@@ -3577,67 +3430,11 @@ function ProposalPageContent() {
           />
         ) : null}
 
-        {isCommercialPresetFamily(osPresetId) &&
-        isCommercialRequirement &&
-        commercialPricingConfig &&
-        commercialConfig ? (
-          <CommercialProposalWorkspace
-            pricingConfig={commercialPricingConfig}
-            commercialConfig={commercialConfig}
-            onPricingConfigChange={commitCommercialPricingConfig}
-            onCommitPlantKw={commitCommercialPlantKw}
-            onPlantKwEditStart={markCommercialPlantKwTouched}
-            onCommercialConfigChange={commitCommercialConfigChange}
-            summary={{
-              systemKw: commercialPricingConfig.solar.plantCapacityKw,
-              annualSaving: effectiveResult.annualSavings,
-              netCost: effectiveResult.netCost,
-            } as import("@/lib/proposal-ppt").ProposalDeckSummary}
-            netCostInr={effectiveResult.netCost}
-            annualSavingInr={effectiveResult.annualSavings}
-            proposalId={draftProposalId ?? ""}
-            proposalLayout={proposalLayout}
-            onLayoutChange={commitCommercialLayoutChange}
-            onOpenReview={() => setShowReviewSheet(true)}
-            onCreateProposal={async () => {
-              const saved = await persistProposalToServer();
-              if (saved?.id) setDraftProposalId(saved.id);
-              return saved?.id ?? null;
-            }}
-            onSaved={async () => {
-              const saved = await persistProposalToServer();
-              if (saved?.id) setDraftProposalId(saved.id);
-            }}
-            onSaveAndGenerate={() => saveAndGenerateWebProposal()}
-            paybackDisplay={effectiveResult.paybackDisplay}
-            onDownloadPpt={() => void downloadPremiumPpt()}
-            onCopySummary={() => void copyWhatsAppSummary()}
-            pptDownloading={isPptDownloading}
-            copySummaryBusy={isCopyingSummary}
-            generateBusy={isWebProposalBusy}
-          />
-        ) : null}
 
       </div>
 
-      {leadSelected && manual.leadContactName && !hideBillUploadSteps ? (
-        <ProposalQuickPreview
-          customerName={manual.leadContactName}
-          city={activeLead?.city ?? manual.city}
-          discom={activeLead?.discom ?? manual.discom}
-          systemKw={effectiveResult.solarKw}
-          annualSavingsInr={effectiveResult.annualSavings}
-          netCostInr={effectiveResult.netCost}
-          paybackLabel={effectiveResult.paybackDisplay}
-          billOptionalHint={t("proposal_quickPathHint")}
-          onGenerate={() => void generateWebProposal()}
-          busy={isWebProposalBusy}
-        />
-      ) : null}
-
       {!hideBillUploadSteps ? (
       <div id="step-2-anchor" className={`scroll-mt-24 ss-step-card ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
-        <span className="ss-step-chip">Step 2</span>
         <h2 className="flex flex-col gap-1 text-base font-bold text-brand-900 sm:flex-row sm:items-center sm:gap-2 sm:text-lg">
           <span className="flex items-center gap-2">
             <FileUp className="h-5 w-5 shrink-0 text-brand-600" />
@@ -3930,12 +3727,90 @@ function ProposalPageContent() {
         </div>
       )}
 
+            </div>
+            <div hidden={builderStep !== 1 && builderStep !== 2} className="space-y-4">
+        {isResidentialRequirement && residentialConfig ? (
+          <ResidentialProposalConfigWorkspace
+            section={builderStep === 2 ? "pricing" : "system"}
+            config={residentialConfig}
+            subsidyEligible={residentialSubsidyEligible}
+            netCostInr={effectiveResult.netCost}
+            annualSavingInr={effectiveResult.annualSavings}
+            onCommitPlantKw={commitResidentialPlantKw}
+            onPlantKwEditStart={markResidentialPlantKwTouched}
+            onChange={(next) => {
+              setResidentialConfig((prev) => {
+                const synced =
+                  prev && Math.abs(prev.solar.plantCapacityKw - next.solar.plantCapacityKw) > 0.001
+                    ? applyPlantCapacitySubsidySync(next, prev.solar.plantCapacityKw)
+                    : next;
+                if (
+                  prev &&
+                  Math.abs(prev.solar.plantCapacityKw - synced.solar.plantCapacityKw) > 0.001
+                ) {
+                  residentialPlantKwTouchedRef.current = true;
+                  proposalPlantLockedRef.current = true;
+                }
+                return synced;
+              });
+              if (proposalLayout) {
+                setProposalLayout(applyResidentialFlagsToLayout(proposalLayout, next));
+              }
+            }}
+            proposalId={draftProposalId}
+            proposalLayout={proposalLayout}
+            onLayoutChange={setProposalLayout}
+            onCreateProposal={async () => {
+              const saved = await persistProposalToServer();
+              if (saved?.id) setDraftProposalId(saved.id);
+              return saved?.id ?? null;
+            }}
+            paybackDisplay={effectiveResult.paybackDisplay}
+          />
+        ) : null}
+
+        {isCommercialPresetFamily(osPresetId) &&
+        isCommercialRequirement &&
+        commercialPricingConfig &&
+        commercialConfig ? (
+          <CommercialProposalWorkspace
+            section={builderStep === 2 ? "pricing" : "system"}
+            pricingConfig={commercialPricingConfig}
+            commercialConfig={commercialConfig}
+            onPricingConfigChange={commitCommercialPricingConfig}
+            onCommitPlantKw={commitCommercialPlantKw}
+            onPlantKwEditStart={markCommercialPlantKwTouched}
+            onCommercialConfigChange={commitCommercialConfigChange}
+            summary={{
+              systemKw: commercialPricingConfig.solar.plantCapacityKw,
+              annualSaving: effectiveResult.annualSavings,
+              netCost: effectiveResult.netCost,
+            } as import("@/lib/proposal-ppt").ProposalDeckSummary}
+            netCostInr={effectiveResult.netCost}
+            annualSavingInr={effectiveResult.annualSavings}
+            proposalId={draftProposalId ?? ""}
+            proposalLayout={proposalLayout}
+            onLayoutChange={commitCommercialLayoutChange}
+            onCreateProposal={async () => {
+              const saved = await persistProposalToServer();
+              if (saved?.id) setDraftProposalId(saved.id);
+              return saved?.id ?? null;
+            }}
+            onSaved={async () => {
+              const saved = await persistProposalToServer();
+              if (saved?.id) setDraftProposalId(saved.id);
+            }}
+            paybackDisplay={effectiveResult.paybackDisplay}
+          />
+        ) : null}
+
       {isCommercialPresetFamily(osPresetId) &&
       isCommercialBillMode &&
       commercialBillsReady &&
       commercialPricingConfig &&
       commercialConfig ? (
         <CommercialProposalWorkspace
+            section={builderStep === 2 ? "pricing" : "system"}
           pricingConfig={commercialPricingConfig}
           commercialConfig={commercialConfig}
           onPricingConfigChange={commitCommercialPricingConfig}
@@ -3952,7 +3827,6 @@ function ProposalPageContent() {
           proposalId={draftProposalId ?? ""}
           proposalLayout={proposalLayout}
           onLayoutChange={commitCommercialLayoutChange}
-          onOpenReview={() => setShowReviewSheet(true)}
           onCreateProposal={async () => {
             const saved = await persistProposalToServer();
             if (saved?.id) setDraftProposalId(saved.id);
@@ -3962,13 +3836,7 @@ function ProposalPageContent() {
             const saved = await persistProposalToServer();
             if (saved?.id) setDraftProposalId(saved.id);
           }}
-          onSaveAndGenerate={() => saveAndGenerateWebProposal()}
           paybackDisplay={effectiveResult.paybackDisplay}
-          onDownloadPpt={() => void downloadPremiumPpt()}
-          onCopySummary={() => void copyWhatsAppSummary()}
-          pptDownloading={isPptDownloading}
-          copySummaryBusy={isCopyingSummary}
-          generateBusy={isWebProposalBusy}
         />
       ) : null}
 
@@ -3985,6 +3853,7 @@ function ProposalPageContent() {
 
       {isResidentialBill && residentialConfig ? (
         <ResidentialProposalConfigWorkspace
+            section={builderStep === 2 ? "pricing" : "system"}
           config={residentialConfig}
           subsidyEligible={residentialSubsidyEligible}
           netCostInr={effectiveResult.netCost}
@@ -4015,14 +3884,7 @@ function ProposalPageContent() {
             if (saved?.id) setDraftProposalId(saved.id);
             return saved?.id ?? null;
           }}
-          onSaveAndGenerate={() => saveAndGenerateWebProposal()}
-          onOpenReview={() => setShowReviewSheet(true)}
           paybackDisplay={effectiveResult.paybackDisplay}
-          onDownloadPpt={() => void downloadPremiumPpt()}
-          onCopySummary={() => void copyWhatsAppSummary()}
-          pptDownloading={isPptDownloading}
-          copySummaryBusy={isCopyingSummary}
-          generateBusy={isWebProposalBusy}
         />
       ) : null}
 
@@ -4031,7 +3893,7 @@ function ProposalPageContent() {
           Upload latest bill + one previous bill to unlock customer details, commercial executive setup, and proposal settings.
         </div>
       ) : null}
-      {(!isCommercialBillMode || (commercialBillsReady && !commercialPricingConfig)) &&
+      {builderStep === 1 && (!isCommercialBillMode || (commercialBillsReady && !commercialPricingConfig)) &&
         !catalogBuilderActive && (
       <div id="step-3-anchor" className={`scroll-mt-24 ss-card space-y-4 p-4 sm:p-5 ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
         {useResidentialCatalog ? (
@@ -4149,6 +4011,11 @@ function ProposalPageContent() {
         </>
         ) : null}
 
+      </div>
+      )}
+            </div>
+            <section hidden={builderStep !== 2} className="ss-card mt-4 space-y-3 p-4">
+              <Link href="/more/rate-card" target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-teal-700 underline underline-offset-4 dark:text-teal-300">View company rate card</Link>
         <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
           <p className="text-xs font-semibold text-slate-700 sm:text-sm">
             {t("proposal_netCost")}: <span className="break-words font-extrabold text-brand-700">₹{effectiveResult.netCost.toLocaleString("en-IN")}</span>
@@ -4157,6 +4024,35 @@ function ProposalPageContent() {
             {t("proposal_payback")}: <span className="font-extrabold text-brand-700">{effectiveResult.paybackDisplay}</span>
           </p>
         </div>
+            {osPresetId && (
+              <BuilderFinanceOptions settings={builderFinance} principalInr={loan.principal} onChange={(next) => {
+                const financing = { ...builderFinance, ...next, selectedTenureYears: next.selectedTenureYears ?? 5 };
+                if (isCommercialFinancing && commercialConfig) {
+                  commitCommercialConfigChange({ ...commercialConfig, financing: { ...commercialConfig.financing, ...financing } });
+                } else if (isAnyResidential) {
+                  const base = residentialConfig ?? defaultResidentialConfigForBuilder(effectiveResult.solarKw || 5, residentialInputMode);
+                  const config = { ...base, financing: { ...base.financing, ...financing } };
+                  setResidentialConfig(config);
+                  setProposalLayout((layout) => layout ? applyResidentialFlagsToLayout(layout, config) : layout);
+                } else {
+                  setLegacyFinance(financing);
+                }
+              }} />
+            )}
+
+            </section>
+            <section hidden={builderStep !== 3} className="ss-card space-y-4 p-4">
+              {isCommercialBillMode && !commercialBillsReady && <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Upload the required commercial bills in Customer &amp; site before generating.</p>}
+              <dl className="grid grid-cols-2 gap-3 rounded-xl border p-3 text-sm sm:grid-cols-3">
+                <div><dt className="text-muted-foreground">Customer</dt><dd className="font-semibold">{osCustomerName || "Select customer"}</dd></div>
+                <div><dt className="text-muted-foreground">System size</dt><dd className="font-semibold">{effectiveResult.solarKw} kW</dd></div>
+                <div><dt className="text-muted-foreground">Customer payable</dt><dd className="font-semibold">₹{effectiveResult.netCost.toLocaleString("en-IN")}</dd></div>
+                {builderFinance.enabled && <div><dt className="text-muted-foreground">Annual interest</dt><dd className="font-semibold">{builderFinance.interestRatePct}%</dd></div>}
+              </dl>
+              <BuilderTools presetId={osPresetId} onSelectPreset={(id) => {
+                setOsPresetId(id);
+                setProposalLayout(getPresetDefaultLayout(id));
+              }} />
         {/* Proposal language — inline toggle */}
         <div className="mt-2 flex items-center gap-2">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Language</span>
@@ -4179,7 +4075,7 @@ function ProposalPageContent() {
         </div>
 
         <div id="step-4-anchor" className="scroll-mt-24 mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          {isCommercialPresetFamily(osPresetId) && proposalLayout ? (
+          {(isCommercialPresetFamily(osPresetId) || useResidentialCatalog) && proposalLayout ? (
             <button
               type="button"
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-semibold text-sky-700 shadow-sm transition hover:bg-sky-100 dark:border-sky-700 dark:bg-sky-950/40 dark:text-sky-300"
@@ -4195,8 +4091,8 @@ function ProposalPageContent() {
           <button
             type="button"
             className={`ss-cta-primary sm:text-base ${isCommercialPresetFamily(osPresetId) ? "from-sky-600 via-sky-500 to-indigo-600 hover:from-sky-700 hover:to-indigo-700" : ""}`}
-            onClick={() => void generateWebProposal()}
-            disabled={isWebProposalBusy}
+            onClick={() => void (catalogBuilderActive ? saveAndGenerateWebProposal() : generateWebProposal())}
+            disabled={isWebProposalBusy || (isCommercialBillMode && !commercialBillsReady)}
           >
             {isWebProposalBusy ? (
               <Skeleton className="mr-2 h-4 w-4 rounded-full" />
@@ -4259,42 +4155,12 @@ function ProposalPageContent() {
             </div>
           </div>
         ) : null}
-      </div>
-      )}
-
-      {catalogBuilderActive && latestWebProposalUrl ? (
-        <div className="ss-card mt-4 rounded-xl border border-teal-200 bg-teal-50/60 p-4 text-xs sm:text-sm">
-          <p className="font-semibold text-teal-900">Web proposal link ready</p>
-          <p className="mt-1 break-all font-mono text-[11px] text-teal-800 sm:text-xs">{latestWebProposalUrl}</p>
-          {lastAutoLeadId ? (
-            <p className="mt-2 text-[11px] text-teal-800">
-              {t("proposal_leadCreatedSub")}{" "}
-              <button
-                type="button"
-                className="font-bold underline underline-offset-2"
-                onClick={() => router.push(`/customers/${encodeURIComponent(lastAutoLeadId)}?section=proposals`)}
-              >
-                Open in Customers
-              </button>
-            </p>
-          ) : null}
-          <div className="mt-2 flex flex-wrap gap-2">
-            <button
-              type="button"
-              className="ss-cta-secondary text-xs sm:text-sm"
-              onClick={() => {
-                navigator.clipboard.writeText(latestWebProposalUrl).catch(() => undefined);
-                toast.success("Link copied", "Web proposal URL copied to clipboard.");
-              }}
-            >
-              Copy link
-            </button>
-            <button type="button" className="ss-cta-primary text-xs sm:text-sm" onClick={shareLatestOnWhatsApp}>
-              <Send className="mr-1.5 h-3.5 w-3.5" /> Send on WhatsApp
-            </button>
-          </div>
-        </div>
-      ) : null}
+            </section>
+            <div className="mt-4 flex flex-wrap justify-between gap-3 border-t pt-4">
+              {builderStep > 0 ? <button type="button" className="ss-cta-secondary" onClick={() => openBuilderStep(builderStep - 1)}>Back</button> : <span />}
+              {osCustomerName && <button type="button" className="ss-cta-secondary" disabled={isWebProposalBusy} onClick={() => void saveProposalEdits()}>Save draft</button>}
+              {builderStep < 3 && <button type="button" className="ss-cta-primary" onClick={() => openBuilderStep(builderStep + 1)}>Continue to {PROPOSAL_BUILDER_STEPS[builderStep + 1].toLowerCase()}</button>}
+            </div>
           </div>{/* end main builder column */}
 
           {/* Live preview panel — visible at lg+ (iPad Pro, desktop) */}
@@ -4311,7 +4177,7 @@ function ProposalPageContent() {
               billUploaded={isBillBackedLive}
               latestProposalUrl={latestWebProposalUrl}
               onSave={() => void saveProposalEdits()}
-              onGenerate={() => void generateWebProposal()}
+              onGenerate={() => openBuilderStep(3)}
               busy={isWebProposalBusy}
               onEditBlocks={() => setShowBlockPlaylist(true)}
             />

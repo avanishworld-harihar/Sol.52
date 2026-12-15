@@ -340,7 +340,7 @@ export function ProposalLivePreviewPanel({
               }`}
             >
               <Globe className="h-4 w-4" />
-              {busy ? "Generating…" : "Generate Proposal"}
+              {busy ? "Working…" : "Review proposal"}
             </button>
           </div>
 

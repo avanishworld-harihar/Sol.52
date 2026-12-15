@@ -30,14 +30,14 @@ export function ProposalHubHeader({
 
   return (
     <header className={cn("proposal-hub-header", isWorkspace && "proposal-hub-header--workspace", className)}>
-      <div
+      {!isWorkspace && <div
         className="pointer-events-none absolute inset-0 rounded-[inherit] opacity-80"
         aria-hidden
         style={{
           background:
             "radial-gradient(ellipse 80% 60% at 0% 0%, rgba(16, 185, 129, 0.12), transparent 55%), radial-gradient(ellipse 60% 50% at 100% 0%, rgba(56, 189, 248, 0.08), transparent 50%)"
         }}
-      />
+      />}
       <div className="relative flex flex-col gap-3">
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex items-start gap-3 sm:items-center">

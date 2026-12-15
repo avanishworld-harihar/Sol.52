@@ -9,6 +9,7 @@ import type { ProposalDeckSummary } from "@/lib/proposal-ppt";
 import type { ResidentialProposalConfig } from "@/lib/residential-requirements-schema";
 
 type Props = {
+  section?: "system" | "pricing";
   config: ResidentialProposalConfig;
   onChange: (next: ResidentialProposalConfig) => void;
   subsidyEligible: boolean;
@@ -40,6 +41,7 @@ type Props = {
 };
 
 export function ResidentialProposalConfigWorkspace({
+  section,
   config,
   onChange,
   subsidyEligible,
@@ -71,6 +73,7 @@ export function ResidentialProposalConfigWorkspace({
 }: Props) {
   return (
     <div className="space-y-6">
+      <div hidden={section === "pricing"}>
       <ResidentialRequirementBuilder
         config={config}
         onChange={onChange}
@@ -81,7 +84,9 @@ export function ResidentialProposalConfigWorkspace({
         segmentLabel={segmentLabel}
         variant={saveMode === "commercial" ? "commercial" : "residential"}
       />
+      </div>
 
+      <div hidden={section === "system"}>
       <ResidentialPricingStudio
         config={config}
         subsidyEligible={subsidyEligible}
@@ -108,6 +113,7 @@ export function ResidentialProposalConfigWorkspace({
         copySummaryBusy={copySummaryBusy}
         generateBusy={generateBusy}
       />
+      </div>
     </div>
   );
 }

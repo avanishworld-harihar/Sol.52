@@ -1,34 +1,17 @@
 "use client";
 
-/**
- * HubViewToggle — pipeline / grid / list view switcher for /proposals.
- *
- * Saves preference to localStorage. First visit defaults by device:
- *   - Mobile + tablet / iPad (< lg): Grid (card scan, smooth vertical scroll)
- *   - Desktop (lg+): List (fixed-height split-pane mission control)
- *
- * The list split-pane is a desktop experience (fixed height + internal scroll);
- * on iPad it feels stuck, so tablets default to the naturally-scrolling grid.
- */
-
-import { Kanban, LayoutGrid, List } from "lucide-react";
+import { Kanban, List } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type HubViewMode = "pipeline" | "grid" | "list";
+export type HubViewMode = "pipeline" | "list";
 
 const STORAGE_KEY = "ss_proposals_view_mode";
-
-/** List split-pane is a desktop (lg+) experience; iPad/mobile default to grid. */
-function deviceDefaultViewMode(): HubViewMode {
-  if (typeof window === "undefined") return "list";
-  return window.matchMedia("(min-width: 1024px)").matches ? "list" : "grid";
-}
 
 export function readViewMode(): HubViewMode {
   if (typeof window === "undefined") return "list";
   const v = localStorage.getItem(STORAGE_KEY);
-  if (v === "pipeline" || v === "grid" || v === "list") return v;
-  return deviceDefaultViewMode();
+  if (v === "pipeline" || v === "list") return v;
+  return "list";
 }
 
 export function writeViewMode(mode: HubViewMode): void {
@@ -37,7 +20,6 @@ export function writeViewMode(mode: HubViewMode): void {
 
 const OPTIONS: { mode: HubViewMode; icon: typeof Kanban; label: string }[] = [
   { mode: "pipeline", icon: Kanban, label: "Pipeline" },
-  { mode: "grid",     icon: LayoutGrid, label: "Grid" },
   { mode: "list",     icon: List,       label: "List" },
 ];
 
@@ -75,7 +57,7 @@ export function HubViewToggle({
           )}
         >
           <Icon className="h-3.5 w-3.5" aria-hidden strokeWidth={2.25} />
-          <span className="hidden sm:inline">{label}</span>
+          <span className="inline">{label}</span>
         </button>
       ))}
     </div>
