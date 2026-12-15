@@ -29,10 +29,9 @@ export function BuilderTools({ presetId, onSelectPreset }: {
   const commercial = presetId?.startsWith("commercial_");
   const button = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-teal-400 hover:bg-teal-50 focus-visible:outline-teal-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200";
   return <>
-    <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200/80 bg-white/90 p-2 dark:border-slate-800 dark:bg-slate-900">
+    <div className="flex flex-wrap items-center gap-2">
       <button className={button} type="button" onClick={() => setPanel("rates")}><BookOpen className="h-4 w-4" />Rate Card</button>
       <button className={button} type="button" onClick={() => { setSelected(presetId); setMakeDefault(false); setPanel("design"); }}><LayoutTemplate className="h-4 w-4" />Design / Preset</button>
-      <p className="px-2 text-xs text-slate-500">यहीं से rates और proposal design बदलें</p>
     </div>
     {panel && <dialog aria-labelledby="builder-tool-title" ref={dialog} onCancel={() => setPanel(null)} onClose={() => setPanel(null)} className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-3xl border-0 bg-slate-50 p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/40 dark:bg-slate-950 dark:text-white">
       <div className="flex h-full flex-col">

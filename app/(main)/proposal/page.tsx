@@ -3285,19 +3285,18 @@ function ProposalPageContent() {
             setShowPresetPicker(true);
           }}
           customerName={osCustomerName || undefined}
-        />
-
-        <BuilderTools presetId={osPresetId} onSelectPreset={(id) => {
-          setOsPresetId(id);
-          setProposalLayout(getPresetDefaultLayout(id));
-        }} />
+        >
+          <BuilderTools presetId={osPresetId} onSelectPreset={(id) => {
+            setOsPresetId(id);
+            setProposalLayout(getPresetDefaultLayout(id));
+          }} />
+        </ProposalOSHeader>
 
         {/* OS layout: form (flex-1) + live preview panel (fixed width, desktop) */}
         <div className="flex items-start gap-4 lg:gap-6">
           {/* Main builder column */}
           <div className="min-w-0 flex-1 pb-6 sm:pb-8">
             <BuilderStageBar
-              presetId={osPresetId}
               activeStageIndex={osActiveStageIndex}
               stages={hideBillUploadSteps ? REQUIREMENT_STAGES : undefined}
               completedStages={hideBillUploadSteps ? osCompletedStages.filter(i => i !== 1).map(i => i === 2 ? 1 : i) : osCompletedStages}
@@ -3337,7 +3336,7 @@ function ProposalPageContent() {
             )}
 
             {/* ─── EXISTING FORM CONTENT (unchanged) ─── */}
-            <div id="step-1-anchor" className={`ss-step-card space-y-2 overflow-visible ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
+            <div id="step-1-anchor" className={`scroll-mt-24 ss-step-card space-y-2 overflow-visible ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="ss-step-chip">Step 1</span>
@@ -3637,7 +3636,7 @@ function ProposalPageContent() {
       ) : null}
 
       {!hideBillUploadSteps ? (
-      <div id="step-2-anchor" className={`ss-step-card ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
+      <div id="step-2-anchor" className={`scroll-mt-24 ss-step-card ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
         <span className="ss-step-chip">Step 2</span>
         <h2 className="flex flex-col gap-1 text-base font-bold text-brand-900 sm:flex-row sm:items-center sm:gap-2 sm:text-lg">
           <span className="flex items-center gap-2">
@@ -4034,7 +4033,7 @@ function ProposalPageContent() {
       ) : null}
       {(!isCommercialBillMode || (commercialBillsReady && !commercialPricingConfig)) &&
         !catalogBuilderActive && (
-      <div id="step-3-anchor" className={`ss-card space-y-4 p-4 sm:p-5 ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
+      <div id="step-3-anchor" className={`scroll-mt-24 ss-card space-y-4 p-4 sm:p-5 ${isCommercialPresetFamily(osPresetId) ? "ring-1 ring-sky-200/60" : ""}`}>
         {useResidentialCatalog ? (
           <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/60 px-3 py-2.5 text-xs text-emerald-950 dark:border-emerald-800/50 dark:bg-emerald-950/30 dark:text-emerald-100">
             <p className="font-semibold">Ready to generate your homeowner proposal</p>
@@ -4179,7 +4178,7 @@ function ProposalPageContent() {
           </div>
         </div>
 
-        <div id="step-4-anchor" className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <div id="step-4-anchor" className="scroll-mt-24 mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
           {isCommercialPresetFamily(osPresetId) && proposalLayout ? (
             <button
               type="button"

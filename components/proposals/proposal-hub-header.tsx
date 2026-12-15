@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import Link from "next/link";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
 export type ProposalHubHeaderProps = {
@@ -47,12 +47,7 @@ export function ProposalHubHeader({
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
                 {backLabel ?? "Back"}
               </Link>
-            ) : (
-              <span className="proposal-hub-eyebrow inline-flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.22em]">
-                <Sparkles className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
-                SOL.52 · Proposal OS
-              </span>
-            )}
+            ) : null}
             <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <h1 className={cn("proposal-hub-title font-black tracking-tight", isWorkspace ? "text-xl sm:text-2xl" : "text-2xl sm:text-[1.85rem]")}>{title}</h1>
               {isWorkspace ? (

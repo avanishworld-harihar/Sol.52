@@ -193,15 +193,6 @@ export function ProposalWorkspacePreview({
           </div>
         </header>
 
-        <section aria-labelledby="hub-engagement-heading" className="shrink-0">
-          <h3 id="hub-engagement-heading" className="proposal-hub-text-muted text-[10px] font-bold uppercase tracking-[0.18em]">
-            {lang === "hi" ? "एंगेजमेंट" : "Proposal intelligence"}
-          </h3>
-          <div className="mt-2">
-            <ProposalHubEngagementMetrics row={row} lang={lang} compact={isMobile} />
-          </div>
-        </section>
-
         <section aria-labelledby="hub-commercial-heading" className="mt-4 shrink-0">
           <h3 id="hub-commercial-heading" className="proposal-hub-text-muted text-[10px] font-bold uppercase tracking-[0.18em]">
             {summaryTitle}
@@ -242,25 +233,6 @@ export function ProposalWorkspacePreview({
               lang={lang}
               onStatusChange={(id, status) => onSent?.(id, status)}
             />
-            {isDraft ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/90 px-3 py-2.5 text-xs font-medium text-amber-950 dark:border-amber-500/30 dark:bg-amber-950/20 dark:text-amber-100">
-                {lang === "hi"
-                  ? "PDF या लिंक भेज चुके हैं? "
-                  : "Already shared PDF or link? "}
-                <button
-                  type="button"
-                  className="font-extrabold underline underline-offset-2"
-                  disabled={markingSent}
-                  onClick={() => void handleMarkAsSent()}
-                >
-                  {markingSent
-                    ? lang === "hi"
-                      ? "सेव हो रहा है…"
-                      : "Saving…"
-                    : labels.markAsSent ?? (lang === "hi" ? "भेजा मार्क करें" : "Mark as sent")}
-                </button>
-              </div>
-            ) : null}
           </div>
           <section className="proposal-hub-glass-card proposal-hub-workspace-next rounded-xl border p-4">
             {nextStepLabel ? (
@@ -268,8 +240,15 @@ export function ProposalWorkspacePreview({
             ) : null}
             <p className={cn("proposal-hub-text-body text-sm font-medium leading-relaxed", nextStepLabel && "mt-2")}>{dynamicHint}</p>
           </section>
-          <ProposalHubIntelPanel row={row} lang={lang} title={intelTitle} variant="rail" />
+
         </motion.div>
+        <details className="mt-4 rounded-xl border p-3">
+          <summary className="cursor-pointer py-1 text-sm font-semibold">{lang === "hi" ? "प्रस्ताव की गतिविधि" : "Proposal activity"}</summary>
+          <div className="mt-3 space-y-3">
+            <ProposalHubEngagementMetrics row={row} lang={lang} compact={isMobile} />
+            <ProposalHubIntelPanel row={row} lang={lang} title={intelTitle} variant="rail" />
+          </div>
+        </details>
         </div>
 
         <footer className="proposal-hub-workspace-actions proposal-hub-glass-bar shrink-0 border-t border-[var(--hub-border)] px-4 py-3 sm:px-5 lg:px-6">

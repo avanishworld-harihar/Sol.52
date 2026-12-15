@@ -24,7 +24,6 @@
  *   - All routes, APIs, database operations
  *   - dedupeLatestProposals, countHiddenByDedupe
  *   - ProposalHubAnalyticsStrip (still shown at top)
- *   - WorkflowLifecycleStrip
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -45,7 +44,7 @@ import { ProposalHubDealList, type ProposalHubDealRow } from "@/components/propo
 import { ProposalHubHeader } from "@/components/proposals/proposal-hub-header";
 import { ProposalWorkspacePreview } from "@/components/proposals/proposal-workspace-preview";
 import { ProposalHubMobileNav } from "@/components/proposals/proposal-hub-mobile-nav";
-import { WorkflowLifecycleStrip } from "@/components/workflow-lifecycle-strip";
+
 
 // New E3 components
 import { HubPipelineBoard } from "@/components/proposals/hub-pipeline-board";
@@ -107,6 +106,7 @@ export default function ProposalsHubPage() {
   const hiddenCount = useMemo(() => countHiddenByDedupe(allRows, rows), [allRows, rows]);
 
   // View mode — persisted to localStorage (list = mission control split pane)
+  const [quickOpen, setQuickOpen] = useState(false);
   const [viewMode, setViewMode] = useState<HubViewMode>("list");
   useEffect(() => { setViewMode(readViewMode()); }, []);
   const handleViewChange = (mode: HubViewMode) => {
@@ -356,26 +356,25 @@ export default function ProposalsHubPage() {
           ) : null
         }
         action={
+          <>
+          <Button variant="outline" aria-controls="quick-quote-panel" aria-expanded={quickOpen} onClick={() => setQuickOpen(open => !open)}>{quickQuoteLabels.title}</Button>
           <Button asChild size="default" className="proposal-hub-new-btn gap-2 font-semibold shadow-lg">
             <Link href={buildNewProposalHref()} onClick={prepareNewProposalNavigation}>
               <Plus className="h-4 w-4" aria-hidden />
               {t("proposals_newProposalCta")}
             </Link>
           </Button>
+          </>
         }
       />
+
+      <div hidden={!quickOpen} id="quick-quote-panel">
+        <QuickQuoteLauncher compact labels={quickQuoteLabels} onCreated={handleQuickQuoteCreated} />
+      </div>
 
       {/* ── Compact command bar: lifecycle + controls ─────────────────── */}
       {hasData || isLoading ? (
         <div className="proposal-hub-command-bar mt-2 space-y-2.5 rounded-xl border px-3 py-2.5 sm:px-4">
-          {!isLoading && allRows.length > 0 ? (
-            <QuickQuoteLauncher
-              compact
-              labels={quickQuoteLabels}
-              onCreated={handleQuickQuoteCreated}
-            />
-          ) : null}
-          <WorkflowLifecycleStrip surface="proposals-hub" proposalStatus={focused?.proposal_status} />
           {!isLoading && allRows.length > 0 ? (
             <>
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -387,7 +386,7 @@ export default function ProposalsHubPage() {
                     checked={showAllVersions}
                     onChange={(e) => setShowAllVersions(e.target.checked)}
                   />
-                  {showAllVersions ? t("proposals_showAllVersions") : t("proposals_showLatestOnly")}
+                  {t("proposals_showAllVersions")}
                 </label>
               </div>
               <HubSearchFilter
@@ -441,9 +440,6 @@ export default function ProposalsHubPage() {
         <div className="mt-6">
           <HubEmptyState
             variant="no-proposals"
-            quickQuote={
-              <QuickQuoteLauncher labels={quickQuoteLabels} onCreated={handleQuickQuoteCreated} />
-            }
           />
         </div>
       ) : null}
