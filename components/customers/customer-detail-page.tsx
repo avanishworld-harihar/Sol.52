@@ -724,7 +724,7 @@ export function CustomerDetailPage({ leadId }: { leadId: string }) {
         }
       >
         <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-          Map the site, place panels and check equipment. Save the layout, then open its linked proposal from Design Studio.
+          Open an existing site or create a site workspace to locate it on the map.
         </p>
         {workspaces.length > 0 && <ul className="mt-3 space-y-2 text-xs">
           {workspaces.map((workspace) => (

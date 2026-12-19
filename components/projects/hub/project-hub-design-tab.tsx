@@ -135,8 +135,7 @@ function LinkedRecordsCard({ project }: { project: ProjectListItem }) {
             {projectDisplayName(project)}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            2D Design Studio is the source for roof + panels. Save syncs Hub design versions. Pricing
-            stays in the proposal builder (Design/SLD are not inside the proposal).
+            Open Design Studio to view the project site on the map.
           </p>
           {!designStudioEnabled ? (
             <p className="mt-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
@@ -324,7 +323,7 @@ function SiteLayoutSummary({
         error?: string;
       };
       if (!json.ok || !json.data?.token) {
-        throw new Error(json.error || "Save Design Studio first.");
+        throw new Error(json.error || "A saved site layout is required.");
       }
       const href =
         json.data.url ||
@@ -351,7 +350,7 @@ function SiteLayoutSummary({
         error?: string;
       };
       if (!json.ok || !json.data?.token) {
-        throw new Error(json.error || "Save panel layout in Design Studio first.");
+        throw new Error(json.error || "A saved panel layout is required.");
       }
       const href =
         json.data.url ||
@@ -372,7 +371,7 @@ function SiteLayoutSummary({
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center gap-2 text-sm font-extrabold">
           <MapPinned className="h-4 w-4 text-teal-700 dark:text-teal-300" />
-          2D Design Studio summary
+          Saved site layout
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 pt-0">
@@ -394,7 +393,7 @@ function SiteLayoutSummary({
           </p>
         ) : (
           <p className="rounded-lg border border-dashed border-teal-200/80 px-2.5 py-2 text-[11px] text-teal-900/70 dark:border-teal-800/50 dark:text-teal-100/70">
-            Save once in Design Studio to capture a map thumbnail here.
+            No map thumbnail was saved for this layout.
           </p>
         )}
         <div className="grid gap-2 sm:grid-cols-4">
@@ -436,12 +435,11 @@ function SiteLayoutSummary({
           </div>
         ) : (
           <p className="text-[11px] text-teal-900/70 dark:text-teal-100/70">
-            No panel layout saved yet — open Design Studio and run Auto layout / Save.
+            No panel layout saved yet.
           </p>
         )}
         <p className="text-[10px] leading-relaxed text-teal-900/70 dark:text-teal-100/70">
-          Design pack print + share link stay outside the customer proposal. Save syncs panel count /
-          DC kW into Hub design versions.
+          Print or share a design pack from a saved layout.
         </p>
         <div className="flex flex-wrap gap-2">
           {designStudioEnabled ? (
@@ -498,8 +496,7 @@ function DesignEmptyState({ project }: { project: ProjectListItem }) {
           No design version saved
         </p>
         <p className="mx-auto mt-1 max-w-md text-[11px] leading-snug text-slate-500 dark:text-slate-400 sm:text-xs sm:leading-relaxed">
-          Start with the 2D roof layout, capture roof area and obstructions, then save the first
-          site-layout version. Use Auto layout in Design Studio to place panels on the roof.
+          Open Design Studio to locate the site on the map.
         </p>
         {capacityHint || project.panel_brand || project.inverter_brand ? (
           <div className="mx-auto mt-4 max-w-sm rounded-lg border border-slate-100 bg-slate-50/80 px-3 py-2 text-left text-xs dark:border-white/5 dark:bg-white/[0.04]">
@@ -785,13 +782,13 @@ export function ProjectHubDesignTab({
             <Button type="button" size="sm" className="gap-1.5" asChild>
               <Link href={`/projects/${encodeURIComponent(project.id)}/design-studio`}>
                 <MapPinned className="h-3.5 w-3.5" aria-hidden />
-                Open 2D Design Studio
+                Open Design Studio
               </Link>
             </Button>
           ) : (
             <Button type="button" size="sm" className="gap-1.5" disabled title="Upgrade plan to enable Design Studio">
               <MapPinned className="h-3.5 w-3.5" aria-hidden />
-              Open 2D Design Studio
+              Open Design Studio
               {showUpgrade ? " (upgrade)" : ""}
             </Button>
           )}

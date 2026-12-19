@@ -3184,7 +3184,7 @@ function ProposalPageContent() {
             <p>{linkedDesign.panel_count} × {linkedDesign.panel_spec.wattage} Wp · {linkedDesign.dc_capacity_kw} kWp DC · {linkedDesign.engineering_snapshot.inverter.ratedAcKw} kW AC</p>
           )}
           <p>Saved changes refresh this draft. Review the quote before issuing a new copy.</p>
-          <Link className="underline" href={"/projects/" + encodeURIComponent(designProjectId) + "/design-studio"}>Edit in Design Studio</Link>
+          <Link className="underline" href={"/projects/" + encodeURIComponent(designProjectId) + "/design-studio"}>Open site map</Link>
         </div>
       )}
       {(isCommercialPresetFamily(osPresetId) || useResidentialCatalog) && proposalLayout ? (
